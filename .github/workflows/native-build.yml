@@ -44,9 +44,7 @@ jobs:
       - name: Obtain exact upstream source
         run: |
           if [ ! -d native-source/.git ]; then git clone --depth 1 --branch 10.0.5 https://github.com/KiCad/kicad-source-mirror.git native-source; fi
-          git -C native-source reset --hard HEAD
-          git -C native-source clean -fd
-          bun scripts/apply-native.ts native-source
+          bun scripts/apply-native.ts native-source --refresh
       - name: Test native constraint solver
         run: bun scripts/test-native.ts
       - name: Build compatible SWIG 4.4
@@ -88,6 +86,8 @@ jobs:
           -DKICAD_BUILD_QA_TESTS=OFF
           -DKICAD_INSTALL_DEMOS=OFF
           -DKICAD_VERSION_EXTRA=dimension-link
+      - name: Compile native picker first
+        run: cmake --build native-build --parallel 2 --target pcbnew/CMakeFiles/pcbnew_kiface_objects.dir/tools/drawing_tool.cpp.o
       - name: Compile native app
         run: cmake --build native-build --parallel 2
       - name: Install separate app bundle

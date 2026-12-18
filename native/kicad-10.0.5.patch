@@ -196,7 +196,7 @@ index beee2eb..adfeac7 100644
                .AppendAction( PCB_ACTIONS::boardSetup );
  
 diff --git a/pcbnew/tools/drawing_tool.cpp b/pcbnew/tools/drawing_tool.cpp
-index 31abf68..0928a6f 100644
+index 31abf68..ee96ece 100644
 --- a/pcbnew/tools/drawing_tool.cpp
 +++ b/pcbnew/tools/drawing_tool.cpp
 @@ -24,6 +24,9 @@
@@ -239,7 +239,7 @@ index 31abf68..0928a6f 100644
 +                    LSET enabled = m_board->GetEnabledLayers();
 +                    enabled.set( layer );
 +                    m_board->SetEnabledLayers( enabled );
-+                    m_frame->GetAppearancePanel()->Rebuild();
++                    m_frame->GetAppearancePanel()->OnBoardChanged();
 +                }
  
                  // Init the new item attributes

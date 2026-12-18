@@ -2,7 +2,7 @@
 
 This directory extends **KiCad 10.0.5** with a native **Constrain Distance** action. The browser prototype is not the intended interaction.
 
-The native integration is being built and has not yet passed editor acceptance. Do not treat the patch or a passing standalone solver test as a tested application.
+The native app has compiled and launched on macOS Apple Silicon. Actual native creation, driving-value editing and edit undo/redo have been exercised on isolated generated boards. Full acceptance remains pending: editor testing exposed save-reference loss and a disabled drawing layer, and the corrections need a fixed-build replay.
 
 ## Interaction
 
@@ -12,7 +12,7 @@ References capture footprint origins, pad centers, and points on graphic objects
 
 Linked driving dimensions are solved together. Locked objects stay fixed. Conflicting targets are refused before mutation. Geometry and affected dimension graphics share one native undo transaction.
 
-References are stored in normal board properties under `dimension-link.v1.<dimension UUID>`. This uses the existing `.kicad_pcb` syntax. The current target is the dimension's native measured geometry, so native undo restores that target with the geometry. Undoing creation can leave an inactive reference property; it has no effect without the matching dimension UUID. Ordinary KiCad can read these properties but does not enforce the constraints.
+References are stored in normal board properties under `dimension-link.v1.<dimension UUID>`. This uses the existing `.kicad_pcb` syntax. The current target is the dimension's native measured geometry, so native undo restores that target with the geometry. Undoing creation can leave an inactive reference property; it has no effect without the matching dimension UUID. Use the Dimension Link build to save constrained boards: stock KiCad 10.0.5's GUI property synchronization can discard these custom references. Ordinary KiCad reads the board but does not enforce the constraints.
 
 The separate app has an independent bundle identifier, instance namespace, preference root and plugin document root. It does not replace `/Applications/KiCad`.
 
@@ -27,4 +27,4 @@ bun scripts/apply-native.ts /path/to/a/clean/kicad-10.0.5
 
 The patch refuses mismatched sources. The official macOS builder is pinned to commit `29c5758a9483ac2923fca7df0fac75342151972b` for dependencies. The **Native KiCad Dimension Link** GitHub workflow builds the source into a separate arm64 app artifact with a three-day retention period.
 
-No native editor installation or GUI verification has happened yet. Full acceptance must cover two-pick creation, native property editing, conflict refusal, native undo/redo, and save/reopen on a generated board.
+The first native build has been installed separately and exercised through native controls. Coordinate-click automation is unavailable in the testing environment; keyboard cursor controls and KiCad's native click action exercised the canvas picker. Full acceptance must also cover fixed-build visibility, native creation undo/redo, locked-target refusal and editor save/reopen. `scripts/verify-native-board.ts` checks the saved four-hole acceptance board's geometry and references after the real editor interaction.

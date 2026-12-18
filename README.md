@@ -2,6 +2,23 @@
 
 **Native version in development:** the intended interaction is now **tool → two PCB canvas picks → native driving value**. See [native/README.md](native/README.md) for the separate KiCad build. Native editor acceptance is still pending. The browser-based prototype described below is an earlier approach and does not satisfy that interaction.
 
+## Native two-point tool
+
+The native version is a separate **KiCad Dimension Link** macOS app, built from KiCad 10.0.5 with an integrated constraint tool.
+
+1. Open the PCB in the **Dimension Link PCB Editor**.
+2. Click **Constrain Distance** beside Save, or choose **Place → Draw Dimensions → Constrain Distance**.
+3. Pick two snapped PCB points and enter the distance in millimetres.
+4. Hover the resulting dimension and press **E**. Change **Driving distance** to move the referenced geometry.
+
+This path uses native KiCad dialogs and undo. It does not need the browser panel or KiCad API server. Supported anchors are footprint origins, pad centres and graphic points; movements translate whole objects. Copper is not rerouted, and points on the same rigid object are refused.
+
+Build and verification details are in [native/README.md](native/README.md). Native compilation, creation, property editing and edit undo/redo have been exercised. The save-reference and initially-disabled-layer corrections are awaiting their fixed-build replay.
+
+## Historical browser prototype
+
+Everything below describes the earlier prototype, not the native two-point tool.
+
 **Experimental** parametric footprint placement for KiCad 10. Change a driving dimension, preview the new layout, and apply the movement in the PCB Editor.
 
 This is a separate local constraint panel launched from a KiCad plugin action. It is not an extension of KiCad's native dimension-property dialog and does not enforce constraints during ordinary canvas dragging.
