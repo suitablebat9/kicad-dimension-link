@@ -1,0 +1,11 @@
+node_modules/
+dist/
+ISA.md
+evidence/
+*.dimension-link.json
+*.tmp
+*.kicad_prl
+*.kicad_pro
+*.lck
+*-backups/
+.DS_Store

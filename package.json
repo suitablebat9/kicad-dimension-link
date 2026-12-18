@@ -1,0 +1,22 @@
+{
+  "name": "kicad-dimension-link",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "bun src/server.ts",
+    "test": "bun test",
+    "build": "bun scripts/build.ts",
+    "install-plugin": "bun scripts/install.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "protobufjs": "8.8.1"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "ajv": "^8.17.1",
+    "happy-dom": "^21.0.4",
+    "typescript": "^5.9.3"
+  }
+}

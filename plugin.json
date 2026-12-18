@@ -1,0 +1,7 @@
+{
+  "identifier": "org.dimensionlink.kicad",
+  "name": "Dimension Link",
+  "description": "Driving dimensions, anchors, alignment and equal spacing for PCB footprint placement. Experimental preview.",
+  "runtime": {"type": "exec"},
+  "actions": [{"identifier":"open-constraints","name":"Dimension Link","description":"Open the driving-dimension constraint panel","entrypoint":"dimension-link","scopes":["pcb"],"show-button":true}]
+}
