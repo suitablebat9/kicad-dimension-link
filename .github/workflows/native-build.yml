@@ -1,10 +1,14 @@
 name: Native KiCad Dimension Link
 on:
   workflow_dispatch:
+  workflow_run:
+    workflows: [Native macOS toolchain]
+    types: [completed]
 permissions:
   contents: read
 jobs:
   build:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: macos-15
     timeout-minutes: 360
     env:
