@@ -52,6 +52,7 @@ jobs:
       - name: Configure separate native app
         run: >-
           cmake -S native-source -B native-build -G Ninja
+          -U 'PYTHON_*'
           -DCMAKE_TOOLCHAIN_FILE="$PWD/native-builder/toolchain/kicad-mac-builder.cmake"
           -DCMAKE_BUILD_TYPE=Release
           -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG"
@@ -59,6 +60,7 @@ jobs:
           -DPYTHON_EXECUTABLE="$(brew --prefix python@3.14)/bin/python3.14"
           -DPYTHON_INCLUDE_DIR="$(brew --prefix python@3.14)/Frameworks/Python.framework/Versions/3.14/include/python3.14"
           -DPYTHON_LIBRARY="$(brew --prefix python@3.14)/Frameworks/Python.framework/Versions/3.14/Python"
+          -DPYTHON_FRAMEWORK="$(brew --prefix python@3.14)/Frameworks/Python.framework"
           -DKICAD_SCRIPTING_WXPYTHON=OFF
           -DKICAD_BUILD_I18N=OFF
           -DKICAD_BUILD_QA_TESTS=OFF
