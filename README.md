@@ -15,7 +15,7 @@ This is a separate local constraint panel launched from a KiCad plugin action. I
 
 ## Current status
 
-The solver, persistence and transaction orchestration have automated coverage. The supplied demo board parses and exports with KiCad 10.0.5. **Real editor movement, native Undo, plugin toolbar launch, and visual browser acceptance have not yet been verified.** Do not use this experimental version on an original production board; work on a copy.
+The solver, persistence, IPC decoding, transaction orchestration and simulated panel interaction have automated coverage. Live KiCad 10.0.5 API checks verify the 40 → 45 mm move, complete translated footprint geometry, saved constraints, panel Undo, native Undo, selection import, and conflict refusal. The supplied demo board also parses and exports with KiCad 10.0.5. **Plugin toolbar launch and visual browser acceptance remain unverified.** Use a copy of your board while this version is experimental.
 
 ## Requirements
 
@@ -36,7 +36,7 @@ bun run build
 bun run install-plugin
 ```
 
-The installer copies the executable and resources to `~/Documents/KiCad/10.0/plugins/org.dimensionlink.kicad`. It refuses to overwrite an existing installation. Enable the API and restart the PCB Editor. The **Dimension Link** action should appear in the plugin toolbar/preferences; toolbar discovery remains unverified in this preview.
+The installer copies the executable and resources to `~/Documents/KiCad/10.0/plugins/org.dimensionlink.kicad`. It refuses to overwrite an existing installation unless you run `bun run install-plugin --update`, which retains a backup. Enable the API and restart the PCB Editor. The **Dimension Link** action is registered for the plugin toolbar/preferences; actual toolbar discovery remains unverified in this preview.
 
 The generated folder `dist/dimension-link` is also a portable plugin folder: copy the whole folder, including `plugin.json` and `proto`, into your KiCad 10 plugins directory. No Bun installation is needed to run the compiled executable. This is an IPC executable plugin, not a Plugin and Content Manager package.
 
@@ -61,15 +61,15 @@ Dimension labels in the panel diagram focus their editable value. Ordinary KiCad
 
 ## Relationship semantics
 
-| Relationship | Meaning |
-|---|---|
-| ΔX | B.x − A.x equals the signed value |
-| ΔY | B.y − A.y equals the signed value; KiCad Y grows downward |
-| Distance | Euclidean center-to-center distance; the nearby bearing is retained where free |
-| Fixed | Preserve the captured origin coordinates |
-| Same X | Put footprint origins on one vertical line |
-| Same Y | Put footprint origins on one horizontal line |
-| Equal X / Y | Consecutive signed spacings on that axis are equal, in pick order |
+| Relationship | Meaning                                                                        |
+| ------------ | ------------------------------------------------------------------------------ |
+| ΔX           | B.x − A.x equals the signed value                                              |
+| ΔY           | B.y − A.y equals the signed value; KiCad Y grows downward                      |
+| Distance     | Euclidean center-to-center distance; the nearby bearing is retained where free |
+| Fixed        | Preserve the captured origin coordinates                                       |
+| Same X       | Put footprint origins on one vertical line                                     |
+| Same Y       | Put footprint origins on one horizontal line                                   |
+| Equal X / Y  | Consecutive signed spacings on that axis are equal, in pick order              |
 
 Fix one or both ends, or add an overall distance, to give equal spacing a useful extent. Otherwise the first picked footprint is automatically grounded and the solver chooses a nearby solution. Radial solutions are local; complicated nonlinear arrangements may be refused even when a distant solution exists.
 
@@ -85,7 +85,7 @@ Save As creates a different board identity; constraints are not copied automatic
 
 - Constraints act on **footprint origins**, including mounting-hole footprints. Individual pads, pad edges, board edges, track segments and arbitrary graphics are not selectable constraint targets in this version.
 - Tracks, vias, zones, board outlines and electrical connectivity are not rerouted. Repair routing and run DRC after placement changes.
-- Footprints containing embedded zones or unsupported child item types are refused before mutation. Regular pads, fields, text, graphic shapes, dimensions and reference images have translation support; actual KiCad round-trip verification is still pending.
+- Footprints containing embedded zones or unsupported child item types are refused before mutation. Regular pads, fields, text, graphic shapes, dimensions and reference images have translation support. Live round-trip verification covers the demo mounting-hole footprint's pads, fields and circles; the other supported child types have not been exercised live.
 - Up to 200 constraints and 150 movable footprints per solve; coordinates and driving values are limited to ±2000 mm.
 - Constraints apply when you press Apply, not continuously during canvas dragging.
 - Windows and Linux packaging are not supplied or tested. The IPC protocol is language-independent, but those platforms need an NNG library and a platform-specific executable build/manifest.
@@ -101,7 +101,9 @@ bun test
 bun run typecheck
 ```
 
-Tests cover dimension chains, radial constraints, equal spacing, locks, conflict refusal, stale previews, persistence, rollback and restoring the previous placement. Browser rendering and real editor behavior are separate acceptance checks and are not established by these tests.
+Tests cover dimension chains, radial constraints, equal spacing, locks, conflict refusal, stale previews, persistence, rollback, panel interactions and restoring the previous placement. Browser rendering remains a separate acceptance check.
+
+With only the generated demo PCB open in KiCad, `bun scripts/verify-live.ts` exercises the live editor API, including native Undo. It refuses any other board path and writes a local, git-ignored report to `evidence/live-api.json`.
 
 ## License
 
