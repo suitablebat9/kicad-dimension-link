@@ -172,7 +172,7 @@ index beee2eb..adfeac7 100644
                .AppendAction( PCB_ACTIONS::boardSetup );
  
 diff --git a/pcbnew/tools/drawing_tool.cpp b/pcbnew/tools/drawing_tool.cpp
-index 31abf68..d6e3b56 100644
+index 31abf68..481ab53 100644
 --- a/pcbnew/tools/drawing_tool.cpp
 +++ b/pcbnew/tools/drawing_tool.cpp
 @@ -24,6 +24,9 @@
@@ -185,6 +185,15 @@ index 31abf68..d6e3b56 100644
  #include "geometry/shape_rect.h"
  #include "dialog_table_properties.h"
  
+@@ -1292,7 +1295,7 @@ int DRAWING_TOOL::DrawTable( const TOOL_EVENT& aEvent )
+             {
+                 m_toolMgr->RunAction( ACTIONS::selectionClear );
+ 
+-                PCB_LAYER_ID layer = m_frame->GetActiveLayer();
++                PCB_LAYER_ID layer = driving ? Dwgs_User : m_frame->GetActiveLayer();
+ 
+                 table = new PCB_TABLE( m_frame->GetModel(), bds.GetLineThickness( layer ) );
+                 table->SetFlags( IS_NEW );
 @@ -1579,6 +1582,8 @@ int DRAWING_TOOL::DrawBarcode( const TOOL_EVENT& aEvent )
  
  int DRAWING_TOOL::DrawDimension( const TOOL_EVENT& aEvent )
