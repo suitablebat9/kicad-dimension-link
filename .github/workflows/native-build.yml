@@ -51,6 +51,8 @@ jobs:
         run: bun scripts/test-native.ts
       - name: Build compatible SWIG 4.4
         run: |
+          bison_prefix=$(brew --prefix bison)
+          export PATH="$bison_prefix/bin:$PATH"
           git clone --filter=blob:none --no-checkout https://github.com/swig/swig.git native-swig
           git -C native-swig checkout --detach 34e6e4217d837787c4fc79790db5bf52e750ed1a
           cd native-swig
