@@ -82,7 +82,7 @@ index d0ed2fa..6df4eab 100644
  
  
 diff --git a/pcbnew/dialogs/dialog_dimension_properties.cpp b/pcbnew/dialogs/dialog_dimension_properties.cpp
-index 914d411..1680173 100644
+index 914d411..63298ff 100644
 --- a/pcbnew/dialogs/dialog_dimension_properties.cpp
 +++ b/pcbnew/dialogs/dialog_dimension_properties.cpp
 @@ -29,6 +29,7 @@
@@ -93,7 +93,7 @@ index 914d411..1680173 100644
  
  
  
-@@ -54,6 +55,23 @@ DIALOG_DIMENSION_PROPERTIES::DIALOG_DIMENSION_PROPERTIES( PCB_BASE_EDIT_FRAME* a
+@@ -54,6 +55,25 @@ DIALOG_DIMENSION_PROPERTIES::DIALOG_DIMENSION_PROPERTIES( PCB_BASE_EDIT_FRAME* a
      m_previewDimension = static_cast<PCB_DIMENSION_BASE*>( m_dimension->Clone() );
      m_previewDimension->SetParent( m_frame->GetBoard() );
  
@@ -102,6 +102,8 @@ index 914d411..1680173 100644
 +        auto* row = new wxBoxSizer( wxHORIZONTAL );
 +        auto* label = new wxStaticText( this, wxID_ANY, _( "Driving distance:" ) );
 +        auto* value = new wxTextCtrl( this, wxID_ANY );
++        // This value belongs to the selected board item, not the last dialog session.
++        OptOut( value );
 +        auto* units = new wxStaticText( this, wxID_ANY, "mm" );
 +        row->Add( label, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8 );
 +        row->Add( value, 1, wxRIGHT, 8 );
@@ -117,7 +119,7 @@ index 914d411..1680173 100644
      switch( m_dimension->Type() )
      {
      case PCB_DIM_LEADER_T:
-@@ -298,6 +316,14 @@ bool DIALOG_DIMENSION_PROPERTIES::TransferDataFromWindow()
+@@ -298,6 +318,14 @@ bool DIALOG_DIMENSION_PROPERTIES::TransferDataFromWindow()
      if( !DIALOG_DIMENSION_PROPERTIES_BASE::TransferDataFromWindow() )
          return false;
  
@@ -132,7 +134,7 @@ index 914d411..1680173 100644
      BOARD_COMMIT commit( m_frame );
      commit.Modify( m_dimension );
  
-@@ -314,6 +340,17 @@ bool DIALOG_DIMENSION_PROPERTIES::TransferDataFromWindow()
+@@ -314,6 +342,17 @@ bool DIALOG_DIMENSION_PROPERTIES::TransferDataFromWindow()
  
      updateDimensionFromDialog( m_dimension );
  
