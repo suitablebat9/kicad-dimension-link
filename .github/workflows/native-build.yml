@@ -20,7 +20,7 @@ jobs:
         with:
           bun-version: 1.4.5
       - name: Install native prerequisites
-        run: brew install glew bison opencascade glm boost harfbuzz cairo doxygen gettext wget libgit2 libtool autoconf automake cmake openssl@3 unixodbc ninja protobuf nng zstd libomp jpeg-turbo python@3.14 glslang spirv-tools spirv-cross sqlite
+        run: brew install glew bison opencascade glm boost harfbuzz cairo doxygen gettext wget libgit2 libtool autoconf automake cmake openssl@3 unixodbc ninja protobuf nng zstd libomp jpeg-turbo python@3.14 glslang spirv-tools spirv-cross sqlite swig
       - name: Checkout pinned official builder
         run: |
           git clone --filter=blob:none https://gitlab.com/kicad/packaging/kicad-mac-builder.git native-builder
