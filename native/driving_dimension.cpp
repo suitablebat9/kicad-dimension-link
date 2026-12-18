@@ -10,6 +10,7 @@
 #include <pcb_dimension.h>
 #include <pcb_base_edit_frame.h>
 #include <json_common.h>
+#include <trigo.h>
 #include <cmath>
 #include <map>
 #include <stdexcept>
@@ -21,12 +22,6 @@ namespace
 constexpr const char* KEY = "dimension-link.v1.";
 wxString Key( const PCB_DIMENSION_BASE& dimension )
 { return wxString::FromUTF8( KEY ) + dimension.m_Uuid.AsString(); }
-
-VECTOR2I Rotate( const VECTOR2I& p, double angle )
-{
-    return VECTOR2I( static_cast<int>( std::llround( p.x*std::cos(angle)-p.y*std::sin(angle) ) ),
-                     static_cast<int>( std::llround( p.x*std::sin(angle)+p.y*std::cos(angle) ) ) );
-}
 
 nlohmann::json Encode( const ANCHOR& a )
 {
@@ -72,7 +67,9 @@ bool Resolve( BOARD& board, const ANCHOR& anchor, BOARD_ITEM*& owner,
             { point=pad->GetPosition(); return true; }
             error="A driving dimension's referenced pad is missing."; return false;
         }
-        point = owner->GetPosition() + Rotate( anchor.offset, -fp->GetOrientation().AsRadians() );
+        VECTOR2I local=anchor.offset;
+        RotatePoint(local,fp->GetOrientation());
+        point=owner->GetPosition()+local;
         return true;
     }
     if( !dynamic_cast<PCB_SHAPE*>(owner) )
@@ -99,7 +96,7 @@ bool CaptureAnchor( BOARD_ITEM* item, const VECTOR2I& point, bool allowFixed,
     if( PAD* pad=dynamic_cast<PAD*>(item) ) anchor.feature=pad->m_Uuid.AsString();
     anchor.offset=point-owner->GetPosition();
     if( FOOTPRINT* fp=dynamic_cast<FOOTPRINT*>(owner) )
-        anchor.offset=Rotate(anchor.offset,fp->GetOrientation().AsRadians());
+        RotatePoint(anchor.offset,-fp->GetOrientation());
     return true;
 }
 
