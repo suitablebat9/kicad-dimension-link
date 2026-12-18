@@ -1,6 +1,6 @@
 # Dimension Link for KiCad
 
-**Native version in development:** the intended interaction is now **tool → two PCB canvas picks → native driving value**. See [native/README.md](native/README.md) for the separate KiCad build. Native editor acceptance is still pending. The browser-based prototype described below is an earlier approach and does not satisfy that interaction.
+**Native two-point version:** **tool → two PCB canvas picks → native driving value**. The separate KiCad build has passed its generated-board native acceptance checks on macOS Apple Silicon. See [native/README.md](native/README.md) and [verification](VERIFICATION.md). The browser-based prototype below is historical.
 
 ## Native two-point tool
 
@@ -13,7 +13,7 @@ The native version is a separate **KiCad Dimension Link** macOS app, built from 
 
 This path uses native KiCad dialogs and undo. It does not need the browser panel or KiCad API server. Supported anchors are footprint origins, pad centres and graphic points; movements translate whole objects. Copper is not rerouted, and points on the same rigid object are refused.
 
-Build and verification details are in [native/README.md](native/README.md). Native compilation, creation, property editing and edit undo/redo have been exercised. The save-reference and initially-disabled-layer corrections are awaiting their fixed-build replay.
+Native checks cover immediate dimension visibility, creation and edit undo/redo, locked-anchor refusal, ordinary dimensions and editor save/reopen. Save constrained boards with **Dimension Link**: stock KiCad 10.0.5 can discard custom driving references when saving. Constraints update when a driving value changes; ordinary dragging does not continuously enforce them.
 
 ## Historical browser prototype
 

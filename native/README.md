@@ -2,11 +2,11 @@
 
 This directory extends **KiCad 10.0.5** with a native **Constrain Distance** action. The browser prototype is not the intended interaction.
 
-The native app has compiled and launched on macOS Apple Silicon. Actual native creation, driving-value editing and edit undo/redo have been exercised on isolated generated boards. Full acceptance remains pending: editor testing exposed save-reference loss and a disabled drawing layer, and the corrections need a fixed-build replay.
+The native app has compiled, installed and passed generated-board acceptance on macOS Apple Silicon: immediate visible creation, driving-value editing, creation/edit undo and redo, locked-anchor refusal, ordinary dimensions and normal editor save/reopen. Build [50412800205](https://github.com/suitablebat9/kicad-dimension-link/actions/runs/50412800205) contains the verified fixes.
 
 ## Interaction
 
-Click **Constrain Distance** in the main toolbar or Place → Dimension menu, pick two snapped points on the actual PCB, and enter the distance in the native dialog. The first picked reference grounds a floating connected component. Edit the resulting dimension through KiCad's normal Properties action; driving dimensions gain a **Driving distance** field.
+Click **Constrain Distance** beside Save in the main toolbar or choose **Place → Draw Dimensions → Constrain Distance**, pick two snapped points on the actual PCB, and enter the distance in the native dialog. The first picked reference grounds a floating connected component. Hover the resulting dimension and press **E**; its native Properties dialog has a **Driving distance** field.
 
 References capture footprint origins, pad centers, and points on graphic objects. Footprint pads stay rigid within their parent footprint. Two points on the same rigid object are rejected; this milestone moves separate objects rather than editing a footprint's internal geometry. The first point can also be a fixed grid coordinate. Copper tracks and zones are not moved or rerouted.
 
@@ -27,4 +27,4 @@ bun scripts/apply-native.ts /path/to/a/clean/kicad-10.0.5
 
 The patch refuses mismatched sources. The official macOS builder is pinned to commit `29c5758a9483ac2923fca7df0fac75342151972b` for dependencies. The **Native KiCad Dimension Link** GitHub workflow builds the source into a separate arm64 app artifact with a three-day retention period.
 
-The first native build has been installed separately and exercised through native controls. Coordinate-click automation is unavailable in the testing environment; keyboard cursor controls and KiCad's native click action exercised the canvas picker. Full acceptance must also cover fixed-build visibility, native creation undo/redo, locked-target refusal and editor save/reopen. `scripts/verify-native-board.ts` checks the saved four-hole acceptance board's geometry and references after the real editor interaction.
+Coordinate-click automation is unavailable in the testing environment; keyboard cursor controls and KiCad's native click action exercised the actual canvas picker. `scripts/verify-native-board.ts` checks the saved four-hole acceptance board's geometry, footprint-origin or pad references, drawing layer and project text variables after real editor interaction. See [verification](../VERIFICATION.md) for evidence and limits. Ordinary dragging does not continuously enforce constraints; enforcement runs when a driving value changes.
