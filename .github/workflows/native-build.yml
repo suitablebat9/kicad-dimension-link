@@ -49,6 +49,15 @@ jobs:
           bun scripts/apply-native.ts native-source
       - name: Test native constraint solver
         run: bun scripts/test-native.ts
+      - name: Build compatible SWIG 4.4
+        run: |
+          git clone --filter=blob:none --no-checkout https://github.com/swig/swig.git native-swig
+          git -C native-swig checkout --detach 34e6e4217d837787c4fc79790db5bf52e750ed1a
+          cd native-swig
+          ./autogen.sh
+          ./configure --prefix="$GITHUB_WORKSPACE/native-swig-dest" --with-pcre-prefix="$(brew --prefix pcre2)" --without-alllang
+          make -j2
+          make install
       - name: Build compatible NNG 1.x
         run: |
           git clone --filter=blob:none --no-checkout https://github.com/nanomsg/nng.git native-nng
@@ -60,6 +69,7 @@ jobs:
         run: >-
           cmake -S native-source -B native-build -G Ninja
           -U 'PYTHON_*'
+          -U 'SWIG_*'
           -DCMAKE_TOOLCHAIN_FILE="$PWD/native-builder/toolchain/kicad-mac-builder.cmake"
           -DCMAKE_BUILD_TYPE=Release
           -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG"
@@ -70,6 +80,7 @@ jobs:
           -DPYTHON_FRAMEWORK="$(brew --prefix python@3.14)/Frameworks/Python.framework"
           -DNNG_INCLUDE_DIR="$PWD/native-nng-dest/include"
           -DNNG_LIBRARY="$PWD/native-nng-dest/lib/libnng.a"
+          -DSWIG_EXECUTABLE="$PWD/native-swig-dest/bin/swig"
           -DKICAD_SCRIPTING_WXPYTHON=OFF
           -DKICAD_BUILD_I18N=OFF
           -DKICAD_BUILD_QA_TESTS=OFF
