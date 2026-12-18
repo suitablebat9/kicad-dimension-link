@@ -52,6 +52,8 @@ When launched by KiCad, the action inherits the exact API socket and session tok
 
 ## First dimension
 
+The toolbar button is a teal dimension arrow above two circles. If updating an already-running KiCad, use **Tools → External Plugins → Refresh Plugins** to reload the icon assets and actions without closing the board.
+
 1. Open `demo/Dimension Link Demo.kicad_pcb` or a copy of your own board.
 2. Open **Dimension Link**. It opens a local browser panel.
 3. Click **H1**, then **H2**, in the panel or its footprint list. Selection order defines A → B. You can also import selected footprints with **Use KiCad selection**; check the resulting order.

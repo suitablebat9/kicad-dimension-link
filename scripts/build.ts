@@ -18,6 +18,7 @@ if ((await p.exited) !== 0) throw Error("Compilation failed.");
 chmodSync(resolve(dist, "dimension-link"), 0o755);
 for (const file of [
   "proto",
+  "icons",
   "plugin.json",
   "README.md",
   "VERIFICATION.md",

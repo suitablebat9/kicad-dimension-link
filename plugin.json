@@ -10,7 +10,17 @@
       "description": "Open the driving-dimension constraint panel",
       "entrypoint": "dimension-link",
       "scopes": ["pcb"],
-      "show-button": true
+      "show-button": true,
+      "icons-light": [
+        "icons/dimension-light-24.png",
+        "icons/dimension-light-48.png",
+        "icons/dimension-light-96.png"
+      ],
+      "icons-dark": [
+        "icons/dimension-dark-24.png",
+        "icons/dimension-dark-48.png",
+        "icons/dimension-dark-96.png"
+      ]
     }
   ]
 }

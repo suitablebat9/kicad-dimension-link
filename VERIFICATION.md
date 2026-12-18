@@ -4,7 +4,7 @@ This is an experimental preview, not a fully visually accepted release.
 
 | Check                       | Evidence                                                                                                     | Result                      |
 | --------------------------- | ------------------------------------------------------------------------------------------------------------ | --------------------------- |
-| Automated behavior          | `bun test`: 30 tests, 235 assertions                                                                         | Pass                        |
+| Automated behavior          | `bun test`: 31 tests, 273 assertions                                                                         | Pass                        |
 | Type checking               | `bun run typecheck`                                                                                          | Pass                        |
 | Dependency advisories       | `bun audit`                                                                                                  | No vulnerabilities reported |
 | Plugin metadata             | Official KiCad IPC plugin JSON schema                                                                        | Pass                        |
