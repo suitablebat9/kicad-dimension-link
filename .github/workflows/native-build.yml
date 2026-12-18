@@ -1,0 +1,77 @@
+name: Native KiCad Dimension Link
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: macos-15
+    timeout-minutes: 360
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      WX_SKIP_DOXYGEN_VERSION_CHECK: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - name: Install native prerequisites
+        run: brew install glew bison opencascade glm boost harfbuzz cairo doxygen gettext wget libgit2 libtool autoconf automake cmake openssl@3 unixodbc ninja protobuf nng zstd libomp jpeg-turbo python@3.14 glslang spirv-tools spirv-cross sqlite
+      - name: Checkout pinned official builder
+        run: |
+          git clone --filter=blob:none https://gitlab.com/kicad/packaging/kicad-mac-builder.git native-builder
+          git -C native-builder checkout 29c5758a9483ac2923fca7df0fac75342151972b
+      - uses: actions/cache@v4
+        with:
+          path: |
+            native-builder/build
+            native-builder/toolchain
+          key: native-macos-15-arm64-deps-29c5758-v1
+      - name: Prepare supported dependency toolchain
+        working-directory: native-builder
+        run: python3 build.py --arch arm64 --jobs 2 --build-type Release --kicad-ref 10.0.5 --target setup-kicad-dependencies
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            native-source
+            native-build
+          key: native-kicad-10.0.5-macos-15-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: native-kicad-10.0.5-macos-15-
+      - name: Obtain exact upstream source
+        run: |
+          if [ ! -d native-source/.git ]; then git clone --depth 1 --branch 10.0.5 https://github.com/KiCad/kicad-source-mirror.git native-source; fi
+          git -C native-source reset --hard HEAD
+          git -C native-source clean -fd
+          bun scripts/apply-native.ts native-source
+      - name: Test native constraint solver
+        run: bun scripts/test-native.ts
+      - name: Configure separate native app
+        run: >-
+          cmake -S native-source -B native-build -G Ninja
+          -DCMAKE_TOOLCHAIN_FILE="$PWD/native-builder/toolchain/kicad-mac-builder.cmake"
+          -DCMAKE_BUILD_TYPE=Release
+          -DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG"
+          -DCMAKE_OSX_DEPLOYMENT_TARGET=14.0
+          -DKICAD_SCRIPTING_WXPYTHON=OFF
+          -DKICAD_BUILD_I18N=OFF
+          -DKICAD_BUILD_QA_TESTS=OFF
+          -DKICAD_INSTALL_DEMOS=OFF
+          -DKICAD_VERSION_EXTRA=dimension-link
+      - name: Compile native app
+        run: cmake --build native-build --parallel 2
+      - name: Install separate app bundle
+        run: cmake --install native-build
+      - name: Package app
+        run: bun scripts/package-native.ts native-builder/build/kicad-dest/KiCad.app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: KiCad-Dimension-Link-arm64
+          path: KiCad-Dimension-Link-arm64.zip
+          retention-days: 3
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: |
+            native-source
+            native-build
+          key: native-kicad-10.0.5-macos-15-${{ github.run_id }}-${{ github.run_attempt }}

@@ -1,0 +1,306 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index 420f18b..9318b72 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -324,6 +324,7 @@ endif()
+ 
+ # Pass defines into KiCad code based on the build options set
+ add_compile_definitions( $<$<BOOL:${KICAD_SCRIPTING_WXPYTHON}>:KICAD_SCRIPTING_WXPYTHON> )
++add_compile_definitions( KICAD_DIMENSION_LINK_NATIVE )
+ add_compile_definitions( $<$<BOOL:${KICAD_SIGNAL_INTEGRITY}>:KICAD_SIGNAL_INTEGRITY> )
+ 
+ add_compile_definitions( $<$<BOOL:${KICAD_USE_VALGRIND}>:KICAD_USE_VALGRIND> )
+diff --git a/common/paths.cpp b/common/paths.cpp
+index 8b7a93d..bdf65b4 100644
+--- a/common/paths.cpp
++++ b/common/paths.cpp
+@@ -498,7 +498,11 @@ wxString PATHS::GetInstanceCheckerPath()
+ {
+     wxFileName path;
+     path.AssignDir( wxStandardPaths::Get().GetTempDir() );
++#ifdef KICAD_DIMENSION_LINK_NATIVE
++    path.AppendDir( "org.dimensionlink.kicad.native" );
++#else
+     path.AppendDir( "org.kicad.kicad" );
++#endif
+     path.AppendDir( "instances" );
+     return path.GetPathWithSep();
+ }
+diff --git a/common/pgm_base.cpp b/common/pgm_base.cpp
+index a874861..fa567b4 100644
+--- a/common/pgm_base.cpp
++++ b/common/pgm_base.cpp
+@@ -327,6 +327,14 @@ void PGM_BASE::HideSplash()
+ 
+ bool PGM_BASE::InitPgm( bool aHeadless, bool aSkipPyInit, bool aIsUnitTest )
+ {
++#if defined( KICAD_DIMENSION_LINK_NATIVE ) && defined( __WXMAC__ )
++    // Keep this separately installed editor's preferences and plugin search path isolated.
++    wxString existing;
++    if( !wxGetEnv( "KICAD_CONFIG_HOME", &existing ) )
++        wxSetEnv( "KICAD_CONFIG_HOME", wxGetHomeDir() + "/Library/Preferences/kicad-dimension-link" );
++    if( !wxGetEnv( "KICAD_DOCUMENTS_HOME", &existing ) )
++        wxSetEnv( "KICAD_DOCUMENTS_HOME", wxGetHomeDir() + "/Documents/Dimension Link" );
++#endif
+ #if defined( __WXMAC__ )
+     // Set the application locale to the system default
+     wxLogNull noLog;
+diff --git a/pcbnew/CMakeLists.txt b/pcbnew/CMakeLists.txt
+index 413b5c5..47518fd 100644
+--- a/pcbnew/CMakeLists.txt
++++ b/pcbnew/CMakeLists.txt
+@@ -451,6 +451,7 @@ set( PCBNEW_CLASS_SRCS
+     tools/board_reannotate_tool.cpp
+     tools/convert_tool.cpp
+     tools/drawing_tool.cpp
++    tools/driving_dimension.cpp
+     tools/drc_tool.cpp
+     tools/edit_tool.cpp
+     tools/edit_tool_move_fct.cpp
+diff --git a/pcbnew/dialogs/dialog_dimension_properties.cpp b/pcbnew/dialogs/dialog_dimension_properties.cpp
+index 914d411..1680173 100644
+--- a/pcbnew/dialogs/dialog_dimension_properties.cpp
++++ b/pcbnew/dialogs/dialog_dimension_properties.cpp
+@@ -29,6 +29,7 @@
+ #include <wx/msgdlg.h>
+ 
+ #include "dialog_dimension_properties.h"
++#include <tools/driving_dimension.h>
+ 
+ 
+ 
+@@ -54,6 +55,23 @@ DIALOG_DIMENSION_PROPERTIES::DIALOG_DIMENSION_PROPERTIES( PCB_BASE_EDIT_FRAME* a
+     m_previewDimension = static_cast<PCB_DIMENSION_BASE*>( m_dimension->Clone() );
+     m_previewDimension->SetParent( m_frame->GetBoard() );
+ 
++    if( DIMENSION_LINK::IsDriving( *m_frame->GetBoard(), *m_dimension ) )
++    {
++        auto* row = new wxBoxSizer( wxHORIZONTAL );
++        auto* label = new wxStaticText( this, wxID_ANY, _( "Driving distance:" ) );
++        auto* value = new wxTextCtrl( this, wxID_ANY );
++        auto* units = new wxStaticText( this, wxID_ANY, "mm" );
++        row->Add( label, 0, wxALIGN_CENTER_VERTICAL | wxRIGHT, 8 );
++        row->Add( value, 1, wxRIGHT, 8 );
++        row->Add( units, 0, wxALIGN_CENTER_VERTICAL );
++        GetSizer()->Insert( 0, row, 0, wxEXPAND | wxALL, 12 );
++        m_drivingDistance = std::make_unique<UNIT_BINDER>( aParent, label, value, units );
++        m_drivingDistance->SetUnits( EDA_UNITS::MM );
++        m_drivingDistance->SetValue( m_dimension->GetMeasuredValue() );
++        m_cbOverrideValue->Disable();
++        value->SetFocus();
++    }
++
+     switch( m_dimension->Type() )
+     {
+     case PCB_DIM_LEADER_T:
+@@ -298,6 +316,14 @@ bool DIALOG_DIMENSION_PROPERTIES::TransferDataFromWindow()
+     if( !DIALOG_DIMENSION_PROPERTIES_BASE::TransferDataFromWindow() )
+         return false;
+ 
++    if( m_drivingDistance && ( m_drivingDistance->GetValue() <= 0
++                              || m_drivingDistance->GetValue() > 2000000000LL ) )
++    {
++        wxMessageBox( _( "Enter a positive driving distance up to 2000 mm." ),
++                      _( "Driving Dimension" ), wxOK | wxICON_WARNING, this );
++        return false;
++    }
++
+     BOARD_COMMIT commit( m_frame );
+     commit.Modify( m_dimension );
+ 
+@@ -314,6 +340,17 @@ bool DIALOG_DIMENSION_PROPERTIES::TransferDataFromWindow()
+ 
+     updateDimensionFromDialog( m_dimension );
+ 
++    if( m_drivingDistance )
++    {
++        wxString error;
++        if( !DIMENSION_LINK::Apply( m_frame, m_dimension, static_cast<int>( m_drivingDistance->GetValue() ), commit, error ) )
++        {
++            commit.Revert();
++            wxMessageBox( error, _( "Driving Dimension" ), wxOK | wxICON_WARNING, this );
++            return false;
++        }
++    }
++
+     if( pushCommit )
+         commit.Push( _( "Edit Dimension Properties" ) );
+ 
+diff --git a/pcbnew/dialogs/dialog_dimension_properties.h b/pcbnew/dialogs/dialog_dimension_properties.h
+index 8df5fe2..74aacf7 100644
+--- a/pcbnew/dialogs/dialog_dimension_properties.h
++++ b/pcbnew/dialogs/dialog_dimension_properties.h
+@@ -23,6 +23,7 @@
+ 
+ #include <widgets/unit_binder.h>
+ #include <wx/valnum.h>
++#include <memory>
+ 
+ #include "dialog_dimension_properties_base.h"
+ 
+@@ -73,6 +74,7 @@ private:
+     UNIT_BINDER             m_arrowLength;
+     UNIT_BINDER             m_extensionOffset;
+     UNIT_BINDER             m_extensionOvershoot;
++    std::unique_ptr<UNIT_BINDER> m_drivingDistance;
+ };
+ 
+ 
+diff --git a/pcbnew/menubar_pcb_editor.cpp b/pcbnew/menubar_pcb_editor.cpp
+index 3efc3c0..e8010fb 100644
+--- a/pcbnew/menubar_pcb_editor.cpp
++++ b/pcbnew/menubar_pcb_editor.cpp
+@@ -320,6 +320,7 @@ void PCB_EDIT_FRAME::doReCreateMenuBar()
+     dimensionSubmenu->SetIcon( BITMAPS::add_aligned_dimension );
+     dimensionSubmenu->Add( PCB_ACTIONS::drawOrthogonalDimension );
+     dimensionSubmenu->Add( PCB_ACTIONS::drawAlignedDimension );
++    dimensionSubmenu->Add( PCB_ACTIONS::drawDrivingDimension );
+     dimensionSubmenu->Add( PCB_ACTIONS::drawCenterDimension );
+     dimensionSubmenu->Add( PCB_ACTIONS::drawRadialDimension );
+     dimensionSubmenu->Add( PCB_ACTIONS::drawLeader );
+diff --git a/pcbnew/toolbars_pcb_editor.cpp b/pcbnew/toolbars_pcb_editor.cpp
+index beee2eb..adfeac7 100644
+--- a/pcbnew/toolbars_pcb_editor.cpp
++++ b/pcbnew/toolbars_pcb_editor.cpp
+@@ -308,6 +308,8 @@ std::optional<TOOLBAR_CONFIGURATION> PCB_EDIT_TOOLBAR_SETTINGS::DefaultToolbarCo
+ 
+         config.AppendAction( ACTIONS::save );
+ 
++        config.AppendSeparator().AppendAction( PCB_ACTIONS::drawDrivingDimension );
++
+         config.AppendSeparator()
+               .AppendAction( PCB_ACTIONS::boardSetup );
+ 
+diff --git a/pcbnew/tools/drawing_tool.cpp b/pcbnew/tools/drawing_tool.cpp
+index 31abf68..d6e3b56 100644
+--- a/pcbnew/tools/drawing_tool.cpp
++++ b/pcbnew/tools/drawing_tool.cpp
+@@ -24,6 +24,9 @@
+  */
+ 
+ #include "drawing_tool.h"
++#include "driving_dimension.h"
++#include <wx/textdlg.h>
++#include <cmath>
+ #include "geometry/shape_rect.h"
+ #include "dialog_table_properties.h"
+ 
+@@ -1579,6 +1582,8 @@ int DRAWING_TOOL::DrawBarcode( const TOOL_EVENT& aEvent )
+ 
+ int DRAWING_TOOL::DrawDimension( const TOOL_EVENT& aEvent )
+ {
++    const bool driving = aEvent.IsAction( &PCB_ACTIONS::drawDrivingDimension );
++    DIMENSION_LINK::ANCHOR drivingStart;
+     if( m_isFootprintEditor && !m_frame->GetModel() )
+         return 0;
+ 
+@@ -1743,6 +1748,13 @@ int DRAWING_TOOL::DrawDimension( const TOOL_EVENT& aEvent )
+             {
+             case SET_ORIGIN:
+             {
++                if( driving )
++                {
++                    wxString error;
++                    if( !DIMENSION_LINK::CaptureAnchor( grid.GetSnapped(), cursorPos, true,
++                                                       drivingStart, error ) )
++                    { wxMessageBox( error, _( "Constrain Distance" ), wxOK | wxICON_WARNING, frame() ); continue; }
++                }
+                 m_toolMgr->RunAction( ACTIONS::selectionClear );
+ 
+                 PCB_LAYER_ID layer = m_frame->GetActiveLayer();
+@@ -1759,7 +1771,7 @@ int DRAWING_TOOL::DrawDimension( const TOOL_EVENT& aEvent )
+                             aDim->SetKeepTextAligned( boardSettings.m_DimensionKeepTextAligned );
+                         };
+ 
+-                if( originalEvent.IsAction( &PCB_ACTIONS::drawAlignedDimension ) )
++                if( driving || originalEvent.IsAction( &PCB_ACTIONS::drawAlignedDimension ) )
+                 {
+                     dimension = new PCB_DIM_ALIGNED( m_frame->GetModel() );
+                     setMeasurementAttributes( dimension );
+@@ -1817,6 +1829,37 @@ int DRAWING_TOOL::DrawDimension( const TOOL_EVENT& aEvent )
+             }
+ 
+             case SET_END:
++                if( driving )
++                {
++                    dimension->SetEnd( cursorPos );
++                    dimension->Update();
++                    DIMENSION_LINK::ANCHOR endAnchor;
++                    wxString error;
++                    if( !DIMENSION_LINK::CaptureAnchor( grid.GetSnapped(), cursorPos, false,
++                                                       endAnchor, error ) )
++                    { wxMessageBox( error, _( "Constrain Distance" ), wxOK | wxICON_WARNING, frame() ); continue; }
++                    wxTextEntryDialog entry( frame(), _( "Driving distance (mm):" ),
++                                             _( "Constrain Distance" ),
++                                             wxString::Format( "%.6f", dimension->GetMeasuredValue()/1e6 ) );
++                    if( entry.ShowModal() != wxID_OK ) continue;
++                    double mm = 0;
++                    if( !entry.GetValue().ToDouble( &mm ) || !std::isfinite( mm ) || mm <= 0 || mm > 2000 )
++                    { wxMessageBox( _( "Enter a positive distance up to 2000 mm." ), _( "Constrain Distance" ), wxOK | wxICON_WARNING, frame() ); continue; }
++                    static_cast<PCB_DIM_ALIGNED*>( dimension )->SetHeight( 5000000 );
++                    if( !DIMENSION_LINK::Apply( frame(), dimension, static_cast<int>( std::llround(mm*1e6) ),
++                                               commit, error, &drivingStart, &endAnchor ) )
++                    { wxMessageBox( error, _( "Constrain Distance" ), wxOK | wxICON_WARNING, frame() ); continue; }
++                    preview.Remove( dimension );
++                    commit.Add( dimension );
++                    commit.Push( _( "Create Driving Dimension" ) );
++                    m_toolMgr->RunAction<EDA_ITEM*>( ACTIONS::selectItem, dimension );
++                    dimension = nullptr;
++                    step = SET_ORIGIN;
++                    m_controls->SetAutoPan( false );
++                    m_controls->CaptureCursor( false );
++                    m_controls->ForceCursorPosition( false );
++                    continue;
++                }
+                 // Dimensions that have origin and end in the same spot are not valid
+                 if( dimension->GetStart() == dimension->GetEnd() )
+                 {
+@@ -1868,7 +1911,7 @@ int DRAWING_TOOL::DrawDimension( const TOOL_EVENT& aEvent )
+             case SET_END:
+                 dimension->SetEnd( cursorPos );
+ 
+-                if( constrained || t == PCB_DIM_CENTER_T )
++                if( !driving && ( constrained || t == PCB_DIM_CENTER_T ) )
+                     constrainDimension( dimension );
+ 
+                 if( t == PCB_DIM_ORTHOGONAL_T )
+@@ -4428,6 +4471,7 @@ void DRAWING_TOOL::setTransitions()
+     Go( &DRAWING_TOOL::DrawArc,               PCB_ACTIONS::drawArc.MakeEvent() );
+     Go( &DRAWING_TOOL::DrawBezier,            PCB_ACTIONS::drawBezier.MakeEvent() );
+     Go( &DRAWING_TOOL::DrawDimension,         PCB_ACTIONS::drawAlignedDimension.MakeEvent() );
++    Go( &DRAWING_TOOL::DrawDimension,         PCB_ACTIONS::drawDrivingDimension.MakeEvent() );
+     Go( &DRAWING_TOOL::DrawDimension,         PCB_ACTIONS::drawOrthogonalDimension.MakeEvent() );
+     Go( &DRAWING_TOOL::DrawDimension,         PCB_ACTIONS::drawCenterDimension.MakeEvent() );
+     Go( &DRAWING_TOOL::DrawDimension,         PCB_ACTIONS::drawRadialDimension.MakeEvent() );
+diff --git a/pcbnew/tools/pcb_actions.cpp b/pcbnew/tools/pcb_actions.cpp
+index 3eb17cc..2a8507f 100644
+--- a/pcbnew/tools/pcb_actions.cpp
++++ b/pcbnew/tools/pcb_actions.cpp
+@@ -279,6 +279,15 @@ TOOL_ACTION PCB_ACTIONS::drawAlignedDimension( TOOL_ACTION_ARGS()
+         .Icon( BITMAPS::add_aligned_dimension )
+         .Flags( AF_ACTIVATE ) );
+ 
++TOOL_ACTION PCB_ACTIONS::drawDrivingDimension( TOOL_ACTION_ARGS()
++        .Name( "pcbnew.InteractiveDrawing.drivingDimension" )
++        .Scope( AS_GLOBAL )
++        .FriendlyName( _( "Constrain Distance" ) )
++        .Tooltip( _( "Pick two points and enter a driving distance" ) )
++        .ToolbarState( TOOLBAR_STATE::TOGGLE )
++        .Icon( BITMAPS::add_aligned_dimension )
++        .Flags( AF_ACTIVATE ) );
++
+ TOOL_ACTION PCB_ACTIONS::drawCenterDimension( TOOL_ACTION_ARGS()
+         .Name( "pcbnew.InteractiveDrawing.centerDimension" )
+         .Scope( AS_GLOBAL )
+diff --git a/pcbnew/tools/pcb_actions.h b/pcbnew/tools/pcb_actions.h
+index cbd76ca..73e76f3 100644
+--- a/pcbnew/tools/pcb_actions.h
++++ b/pcbnew/tools/pcb_actions.h
+@@ -209,6 +209,7 @@ public:
+     static TOOL_ACTION amplDecrease;
+     static TOOL_ACTION lengthTunerSettings;
+     static TOOL_ACTION drawAlignedDimension;
++    static TOOL_ACTION drawDrivingDimension;
+     static TOOL_ACTION drawCenterDimension;
+     static TOOL_ACTION drawRadialDimension;
+     static TOOL_ACTION drawOrthogonalDimension;

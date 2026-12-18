@@ -1,5 +1,7 @@
 # Dimension Link for KiCad
 
+**Native version in development:** the intended interaction is now **tool → two PCB canvas picks → native driving value**. See [native/README.md](native/README.md) for the separate KiCad build. Native editor acceptance is still pending. The browser-based prototype described below is an earlier approach and does not satisfy that interaction.
+
 **Experimental** parametric footprint placement for KiCad 10. Change a driving dimension, preview the new layout, and apply the movement in the PCB Editor.
 
 This is a separate local constraint panel launched from a KiCad plugin action. It is not an extension of KiCad's native dimension-property dialog and does not enforce constraints during ordinary canvas dragging.
