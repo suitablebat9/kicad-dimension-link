@@ -196,7 +196,7 @@ index beee2eb..adfeac7 100644
                .AppendAction( PCB_ACTIONS::boardSetup );
  
 diff --git a/pcbnew/tools/drawing_tool.cpp b/pcbnew/tools/drawing_tool.cpp
-index 31abf68..ee96ece 100644
+index 31abf68..c6ea03d 100644
 --- a/pcbnew/tools/drawing_tool.cpp
 +++ b/pcbnew/tools/drawing_tool.cpp
 @@ -24,6 +24,9 @@
@@ -253,7 +253,18 @@ index 31abf68..ee96ece 100644
                  {
                      dimension = new PCB_DIM_ALIGNED( m_frame->GetModel() );
                      setMeasurementAttributes( dimension );
-@@ -1817,6 +1837,37 @@ int DRAWING_TOOL::DrawDimension( const TOOL_EVENT& aEvent )
+@@ -1805,6 +1825,10 @@ int DRAWING_TOOL::DrawDimension( const TOOL_EVENT& aEvent )
+                 if( !m_view->IsLayerVisible( layer ) )
+                 {
+                     m_frame->GetAppearancePanel()->SetLayerVisible( layer, true );
++                    // A newly enabled board layer can already be logically visible;
++                    // the appearance setter then skips updating canvas visibility.
++                    if( driving )
++                        m_view->SetLayerVisible( layer, true );
+                     m_frame->GetCanvas()->Refresh();
+                 }
+ 
+@@ -1817,6 +1841,37 @@ int DRAWING_TOOL::DrawDimension( const TOOL_EVENT& aEvent )
              }
  
              case SET_END:
@@ -291,7 +302,7 @@ index 31abf68..ee96ece 100644
                  // Dimensions that have origin and end in the same spot are not valid
                  if( dimension->GetStart() == dimension->GetEnd() )
                  {
-@@ -1868,7 +1919,7 @@ int DRAWING_TOOL::DrawDimension( const TOOL_EVENT& aEvent )
+@@ -1868,7 +1923,7 @@ int DRAWING_TOOL::DrawDimension( const TOOL_EVENT& aEvent )
              case SET_END:
                  dimension->SetEnd( cursorPos );
  
@@ -300,7 +311,7 @@ index 31abf68..ee96ece 100644
                      constrainDimension( dimension );
  
                  if( t == PCB_DIM_ORTHOGONAL_T )
-@@ -4428,6 +4479,7 @@ void DRAWING_TOOL::setTransitions()
+@@ -4428,6 +4483,7 @@ void DRAWING_TOOL::setTransitions()
      Go( &DRAWING_TOOL::DrawArc,               PCB_ACTIONS::drawArc.MakeEvent() );
      Go( &DRAWING_TOOL::DrawBezier,            PCB_ACTIONS::drawBezier.MakeEvent() );
      Go( &DRAWING_TOOL::DrawDimension,         PCB_ACTIONS::drawAlignedDimension.MakeEvent() );

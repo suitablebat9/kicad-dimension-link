@@ -50,11 +50,15 @@ assert.equal(metadata.a.owner, owners.get("H1"));
 assert.equal(metadata.b.owner, owners.get("H2"));
 for (const anchor of [metadata.a, metadata.b]) {
   const owner = footprints.find(fp => field(fp, "uuid")[1] === anchor.owner)!;
-  assert(children(owner, "pad").some(pad => field(pad, "uuid")[1] === anchor.feature), "Saved pad reference must resolve.");
+  if (anchor.feature) {
+    assert(children(owner, "pad").some(pad => field(pad, "uuid")[1] === anchor.feature), "Saved pad reference must resolve.");
+  } else {
+    assert.deepEqual(anchor.offset, [0, 0], "Footprint-origin reference must resolve to its origin.");
+  }
 }
 const dims = children(root, "dimension");
 assert.equal(dims.length, 1);
 assert.equal(field(dims[0], "uuid")[1], id);
 assert.deepEqual(children(field(dims[0], "pts"), "xy").map(point => point.slice(1).map(Number)), [[80, 80], [80 + distance, 80]]);
 assert.equal(properties.find(p => p[1] === "ASSEMBLY")?.[2], "DEMO", "Project text variables must survive synchronization.");
-console.log(JSON.stringify({ board: basename(path), distance_mm: distance, footprints: 4, driving_references: 1, geometry: "passed", pad_references: "passed", project_text_variables: "passed" }));
+console.log(JSON.stringify({ board: basename(path), distance_mm: distance, footprints: 4, driving_references: 1, geometry: "passed", anchor_references: "passed", project_text_variables: "passed" }));
