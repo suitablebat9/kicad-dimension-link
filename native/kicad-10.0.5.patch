@@ -57,6 +57,30 @@ index 413b5c5..47518fd 100644
      tools/drc_tool.cpp
      tools/edit_tool.cpp
      tools/edit_tool_move_fct.cpp
+diff --git a/pcbnew/board.cpp b/pcbnew/board.cpp
+index d0ed2fa..6df4eab 100644
+--- a/pcbnew/board.cpp
++++ b/pcbnew/board.cpp
+@@ -2594,7 +2594,18 @@ std::set<wxString> BOARD::GetNetClassAssignmentCandidates() const
+ void BOARD::SynchronizeProperties()
+ {
+     if( m_project && !m_project->IsNullProject() )
+-        SetProperties( m_project->GetTextVars() );
++    {
++        auto properties = m_project->GetTextVars();
++
++        // Driving references belong to this board, independently of project text variables.
++        for( const auto& [key, value] : m_properties )
++        {
++            if( key.StartsWith( "dimension-link.v1." ) )
++                properties[key] = value;
++        }
++
++        SetProperties( properties );
++    }
+ }
+ 
+ 
 diff --git a/pcbnew/dialogs/dialog_dimension_properties.cpp b/pcbnew/dialogs/dialog_dimension_properties.cpp
 index 914d411..1680173 100644
 --- a/pcbnew/dialogs/dialog_dimension_properties.cpp
@@ -172,7 +196,7 @@ index beee2eb..adfeac7 100644
                .AppendAction( PCB_ACTIONS::boardSetup );
  
 diff --git a/pcbnew/tools/drawing_tool.cpp b/pcbnew/tools/drawing_tool.cpp
-index 31abf68..ce3bab5 100644
+index 31abf68..0928a6f 100644
 --- a/pcbnew/tools/drawing_tool.cpp
 +++ b/pcbnew/tools/drawing_tool.cpp
 @@ -24,6 +24,9 @@
@@ -194,7 +218,7 @@ index 31abf68..ce3bab5 100644
      if( m_isFootprintEditor && !m_frame->GetModel() )
          return 0;
  
-@@ -1743,9 +1748,16 @@ int DRAWING_TOOL::DrawDimension( const TOOL_EVENT& aEvent )
+@@ -1743,9 +1748,24 @@ int DRAWING_TOOL::DrawDimension( const TOOL_EVENT& aEvent )
              {
              case SET_ORIGIN:
              {
@@ -209,10 +233,18 @@ index 31abf68..ce3bab5 100644
  
 -                PCB_LAYER_ID layer = m_frame->GetActiveLayer();
 +                PCB_LAYER_ID layer = driving ? Dwgs_User : m_frame->GetActiveLayer();
++
++                if( driving && !m_board->IsLayerEnabled( layer ) )
++                {
++                    LSET enabled = m_board->GetEnabledLayers();
++                    enabled.set( layer );
++                    m_board->SetEnabledLayers( enabled );
++                    m_frame->GetAppearancePanel()->Rebuild();
++                }
  
                  // Init the new item attributes
                  auto setMeasurementAttributes =
-@@ -1759,7 +1771,7 @@ int DRAWING_TOOL::DrawDimension( const TOOL_EVENT& aEvent )
+@@ -1759,7 +1779,7 @@ int DRAWING_TOOL::DrawDimension( const TOOL_EVENT& aEvent )
                              aDim->SetKeepTextAligned( boardSettings.m_DimensionKeepTextAligned );
                          };
  
@@ -221,7 +253,7 @@ index 31abf68..ce3bab5 100644
                  {
                      dimension = new PCB_DIM_ALIGNED( m_frame->GetModel() );
                      setMeasurementAttributes( dimension );
-@@ -1817,6 +1829,37 @@ int DRAWING_TOOL::DrawDimension( const TOOL_EVENT& aEvent )
+@@ -1817,6 +1837,37 @@ int DRAWING_TOOL::DrawDimension( const TOOL_EVENT& aEvent )
              }
  
              case SET_END:
@@ -259,7 +291,7 @@ index 31abf68..ce3bab5 100644
                  // Dimensions that have origin and end in the same spot are not valid
                  if( dimension->GetStart() == dimension->GetEnd() )
                  {
-@@ -1868,7 +1911,7 @@ int DRAWING_TOOL::DrawDimension( const TOOL_EVENT& aEvent )
+@@ -1868,7 +1919,7 @@ int DRAWING_TOOL::DrawDimension( const TOOL_EVENT& aEvent )
              case SET_END:
                  dimension->SetEnd( cursorPos );
  
@@ -268,7 +300,7 @@ index 31abf68..ce3bab5 100644
                      constrainDimension( dimension );
  
                  if( t == PCB_DIM_ORTHOGONAL_T )
-@@ -4428,6 +4471,7 @@ void DRAWING_TOOL::setTransitions()
+@@ -4428,6 +4479,7 @@ void DRAWING_TOOL::setTransitions()
      Go( &DRAWING_TOOL::DrawArc,               PCB_ACTIONS::drawArc.MakeEvent() );
      Go( &DRAWING_TOOL::DrawBezier,            PCB_ACTIONS::drawBezier.MakeEvent() );
      Go( &DRAWING_TOOL::DrawDimension,         PCB_ACTIONS::drawAlignedDimension.MakeEvent() );
