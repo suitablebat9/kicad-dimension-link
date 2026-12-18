@@ -8,6 +8,7 @@ import {
 } from "node:fs";
 import { homedir } from "node:os";
 import { resolve, join } from "node:path";
+import { checkInstallation } from "./check-install";
 if (process.platform !== "darwin")
   throw Error(
     "This installer currently supports macOS. See README for other platforms.",
@@ -48,7 +49,8 @@ try {
   throw error;
 }
 console.log(
-  "Installed " +
+  "Plugin files installed at " +
     dest +
-    "\nEnable Preferences → Plugins → Enable KiCad API, then restart the PCB Editor.",
+    "\nEnable Preferences → Plugins → Enable KiCad API in the running app. Restart the entire KiCad application if necessary, including its project manager.",
 );
+console.log(JSON.stringify(checkInstallation(), null, 2));

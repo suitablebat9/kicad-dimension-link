@@ -36,7 +36,9 @@ bun run build
 bun run install-plugin
 ```
 
-The installer copies the executable and resources to `~/Documents/KiCad/10.0/plugins/org.dimensionlink.kicad`. It refuses to overwrite an existing installation unless you run `bun run install-plugin --update`, which retains a backup. Enable the API and restart the PCB Editor. The **Dimension Link** action is registered for the plugin toolbar/preferences; actual toolbar discovery remains unverified in this preview.
+The installer copies the executable and resources to `~/Documents/KiCad/10.0/plugins/org.dimensionlink.kicad`. It refuses to overwrite an existing installation unless you run `bun run install-plugin --update`, which retains a backup. Enable **Preferences → Plugins → Enable KiCad API** in the running KiCad app. If a restart is needed, quit the **entire KiCad application**, including its project manager; reopening only a PCB window can leave old settings active. The **Dimension Link** action is registered for the plugin toolbar/preferences; actual toolbar discovery remains unverified in this preview.
+
+Run `bun scripts/check-install.ts` to distinguish installed files from a responding live API. A saved settings file alone does not prove API activation, and neither check proves toolbar visibility.
 
 The generated folder `dist/dimension-link` is also a portable plugin folder: copy the whole folder, including `plugin.json` and `proto`, into your KiCad 10 plugins directory. No Bun installation is needed to run the compiled executable. This is an IPC executable plugin, not a Plugin and Content Manager package.
 
