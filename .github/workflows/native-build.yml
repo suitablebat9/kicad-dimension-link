@@ -49,6 +49,13 @@ jobs:
           bun scripts/apply-native.ts native-source
       - name: Test native constraint solver
         run: bun scripts/test-native.ts
+      - name: Build compatible NNG 1.x
+        run: |
+          git clone --filter=blob:none --no-checkout https://github.com/nanomsg/nng.git native-nng
+          git -C native-nng checkout --detach 73f715235967afc783e0b99c52d015dc10897fda
+          cmake -S native-nng -B native-nng-build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$PWD/native-nng-dest" -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DBUILD_SHARED_LIBS=OFF -DNNG_TESTS=OFF -DNNG_TOOLS=OFF
+          cmake --build native-nng-build --parallel 2
+          cmake --install native-nng-build
       - name: Configure separate native app
         run: >-
           cmake -S native-source -B native-build -G Ninja
@@ -61,6 +68,8 @@ jobs:
           -DPYTHON_INCLUDE_DIR="$(brew --prefix python@3.14)/Frameworks/Python.framework/Versions/3.14/include/python3.14"
           -DPYTHON_LIBRARY="$(brew --prefix python@3.14)/Frameworks/Python.framework/Versions/3.14/Python"
           -DPYTHON_FRAMEWORK="$(brew --prefix python@3.14)/Frameworks/Python.framework"
+          -DNNG_INCLUDE_DIR="$PWD/native-nng-dest/include"
+          -DNNG_LIBRARY="$PWD/native-nng-dest/lib/libnng.a"
           -DKICAD_SCRIPTING_WXPYTHON=OFF
           -DKICAD_BUILD_I18N=OFF
           -DKICAD_BUILD_QA_TESTS=OFF
