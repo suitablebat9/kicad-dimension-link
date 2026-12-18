@@ -1,0 +1,43 @@
+name: Native macOS toolchain
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  dependencies:
+    runs-on: macos-15
+    timeout-minutes: 180
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      WX_SKIP_DOXYGEN_VERSION_CHECK: 1
+    steps:
+      - uses: actions/checkout@v4
+      - name: Inspect runner resources
+        run: |
+          uname -m
+          df -h .
+          xcode-select -p
+      - name: Checkout pinned official macOS builder
+        run: |
+          git clone --filter=blob:none https://gitlab.com/kicad/packaging/kicad-mac-builder.git native-builder
+          git -C native-builder checkout 29c5758a9483ac2923fca7df0fac75342151972b
+      - name: Install build prerequisites
+        run: brew install glew bison opencascade glm boost harfbuzz cairo doxygen gettext wget libgit2 libtool autoconf automake cmake openssl@3 unixodbc ninja protobuf nng zstd libomp jpeg-turbo python@3.14 glslang spirv-tools spirv-cross sqlite
+      - uses: actions/cache@v4
+        with:
+          path: |
+            native-builder/build
+            native-builder/toolchain
+          key: native-macos-15-arm64-deps-29c5758-v1
+      - name: Build supported KiCad dependencies
+        working-directory: native-builder
+        run: python3 build.py --arch arm64 --jobs 2 --build-type Release --kicad-ref 10.0.5 --target setup-kicad-dependencies
+      - name: Check dependency output
+        run: |
+          native-builder/build/wxwidgets-dest/bin/wx-config --version
+          df -h .
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: native-toolchain-configuration
+          path: native-builder/toolchain
