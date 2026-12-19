@@ -19,7 +19,7 @@ if(!stat.isDirectory() || stat.isSymbolicLink() || stat.uid!==uid) throw Error("
 chmodSync(folder,0o700);
 const control=join(folder,createHash("sha256").update(apiSocket).digest("hex").slice(0,24)+".sock");
 const pidFile=control+".pid";
-type Request={mode:"add"|"watch"|"cancel"|"move-linked"|"finish-linked";board?:string;hostPid?:number};
+type Request={mode:"add"|"horizontal"|"vertical"|"perpendicular"|"watch"|"cancel"|"move-linked"|"finish-linked";board?:string;hostPid?:number;dimensions?:string[]};
 function send(request:Request):Promise<void> {
   return new Promise((resolve,reject)=>{
     const socket=createConnection(control);let result="";
@@ -33,6 +33,8 @@ function send(request:Request):Promise<void> {
 
 if(!args.includes("--daemon")) {
   const request:Request={mode:args.includes("--finish-linked")?"finish-linked":args.includes("--move-linked")?"move-linked":args.includes("--cancel")?"cancel":args.includes("--watch")?"watch":"add"};
+  for(const kind of ["horizontal","vertical","perpendicular"] as const)if(args.includes("--"+kind))request.mode=kind;
+  if(args.includes("--dimensions"))request.dimensions=JSON.parse(option("--dimensions"));
   if(args.includes("--expected-board"))request.board=option("--expected-board");
   if(args.includes("--host-pid"))request.hostPid=Number(option("--host-pid"));
   try { await send(request); }
@@ -70,17 +72,22 @@ const server=createServer(socket=>{
     let request:Request|undefined;
     try {
       request=JSON.parse(buffer.trim()) as Request;
-      if(!["add","watch","cancel","move-linked","finish-linked"].includes(request.mode))throw Error("Invalid plugin command.");
+      if(!["add","horizontal","vertical","perpendicular","watch","cancel","move-linked","finish-linked"].includes(request.mode))throw Error("Invalid plugin command.");
       if(request.hostPid && Number.isSafeInteger(request.hostPid) && request.hostPid>0)hostPid=request.hostPid;
       const s=engine.read();
       if(request.board && boardPath(s.board)!==request.board)throw Error("KiCad API does not match this editor's board.");
       if(request.mode==="add")await engine.start();
+      else if(request.mode==="horizontal"||request.mode==="vertical")await engine.start(request.mode);
+      else if(request.mode==="perpendicular"){
+        if(request.dimensions&&(!Array.isArray(request.dimensions)||request.dimensions.some(id=>typeof id!=="string")))throw Error("Invalid dimension selection.");
+        engine.createPerpendicular(request.dimensions);
+      }
       else if(request.mode==="move-linked")engine.startLinkedMove();
       else if(request.mode==="finish-linked")engine.finishLinkedMove();
       else if(request.mode==="cancel")engine.armed=undefined;
       else if(boardPath(s.board)!==engine.path)engine.adopt(s);
       socket.end(JSON.stringify({ok:true}));
-    } catch(e) {const message=String((e as Error).message);if(request?.mode==="move-linked")notice(message);socket.end(JSON.stringify({ok:false,error:message}));}
+    } catch(e) {const message=String((e as Error).message);if(request&&["move-linked","horizontal","vertical","perpendicular"].includes(request.mode))notice(message);socket.end(JSON.stringify({ok:false,error:message}));}
     finally{busy=false;}
   });
 });

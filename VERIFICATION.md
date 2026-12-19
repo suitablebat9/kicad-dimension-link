@@ -1,5 +1,28 @@
 # Verification — standard KiCad plugin
 
+## Geometric relationships — development candidate
+
+Toolbar update: installed and refreshed in both the standard project editor and generated-board editor. Viewed native captures show distinct mint horizontal, vertical and right-angle icons beside the distance button. KiCad's bundled ActionPlugin API reads icon_file_name/dark_icon_file_name; correcting the adapter's former property names also restores the distance icon. The tool reset during the subsequent toolbar click-through attempt; command invocation is not counted as verified by that interrupted attempt.
+
+December19,2026: horizontal and vertical relate two PCB anchors; perpendicular relates two anchor-defined driving lines, without rotating footprints. The candidate adds native External Plugins commands and H/V/⊥ annotations in standard KiCad10.0.5. It is not yet a completed release.
+
+| Outcome | Evidence | Result |
+| --- | --- | --- |
+| Perpendicular native creation | Native chooser selected H1→H2 and H3→H4. API readback preserved both41.231056 mm lengths and a right angle within2 nm relation tolerance; attached marker appeared on the board | Pass |
+| Perpendicular native Undo/Redo | Edit menu showed Dimension Link: perpendicular; one Undo restored all four exact initial coordinates and removed the marker; one Redo restored the exact solved state | Pass |
+| Horizontal/vertical mouse creation | Automated integration covers both pick completions, geometry and one mixed update/create commit. Native automation left the hardware cursor stale and did not finish picking; that attempt was canceled | Pending native mouse replay |
+| Persistence for new kinds | Automated sidecar/anchor-reference tests pass; native save/reopen remains unchecked | Pending native reopen |
+| Atomic refusal | Locked H/V solve failures and invalid picks restore temporary geometry before refusal, with unchanged links and no new commit. Perpendicular missing/degenerate/locked inputs refuse before commit | Pass in automated tests |
+| Regression suite |65 tests,532 assertions; TypeScript check and compiled build pass | Pass |
+
+The new H/V commands still require native two-click acceptance before a completion claim. The native perpendicular replay used a generated four-hole board only. This work does not resolve the held-button dragging failure below and does not establish Windows support.
+
+## Open held-button drag failure
+
+December19,2026: the principal reported that holding the mouse button and dragging leaves connected footprints behind and shows the Undo-baseline refusal alert. This route is not covered by the selected-footprint M acceptance below. ISC-P16 remains open; v0.5.0 is not accepted as a solution for held-button connected dragging.
+
+KiCad10.0.5 `PCB_SELECTION_TOOL::Main` selects an empty-selection drag target at the drag origin and invokes Move within the same native event. The current Python/wx adapter lacks a verified hook between those operations. No speculative event replay or wrong-target selection patch was installed. The screenshot proves the reported failure; code inspection establishes the missing integration, not a successful native fix.
+
 ## Live connected Move
 
 December19,2026: standard unmodified KiCad10.0.5, generated model-bearing four-hole PCB. Selecting H4 and pressing M selects H3/H4 and their driving dimension. Actual authorized macOS mouse movement to two separated positions (800,550) and (950,450) visibly moved both footprints and the45 mm dimension before any placement click. H1/H2 stayed still. Escape restored all footprint coordinates and the complete dimension payload exactly.

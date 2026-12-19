@@ -34,7 +34,7 @@ function distance(
   );
   return Math.hypot(x - a - t * (c - a), y - b - t * (d - b));
 }
-const segments = [
+const shapes: Record<string, number[][]> = { dimension: [
   [8, 5, 8, 17],
   [24, 5, 24, 17],
   [8, 8, 24, 8],
@@ -42,7 +42,10 @@ const segments = [
   [8, 8, 12, 11],
   [24, 8, 20, 5],
   [24, 8, 20, 11],
-];
+], horizontal: [[6,16,26,16],[6,12,6,20],[26,12,26,20]],
+vertical: [[16,6,16,26],[12,6,20,6],[12,26,20,26]],
+perpendicular: [[7,5,7,25],[7,25,27,25],[7,18,14,18],[14,18,14,25]] };
+for (const [name,segments] of Object.entries(shapes))
 for (const theme of ["light", "dark"])
   for (const size of [24, 48, 96]) {
     const raw = Buffer.alloc(size * (1 + size * 4)),
@@ -59,7 +62,7 @@ for (const theme of ["light", "dark"])
                 distance(xx, yy, ...(s as [number, number, number, number])) <
                 0.85,
             );
-            inside ||= [8, 24].some(
+            inside ||= name === "dimension" && [8, 24].some(
               (cx) => Math.abs(Math.hypot(xx - cx, yy - 23) - 4) < 0.95,
             );
             if (inside) hits++;
@@ -76,7 +79,7 @@ for (const theme of ["light", "dark"])
     ihdr[8] = 8;
     ihdr[9] = 6;
     await Bun.write(
-      resolve(import.meta.dir, `../icons/dimension-${theme}-${size}.png`),
+      resolve(import.meta.dir, `../icons/${name}-${theme}-${size}.png`),
       Buffer.concat([
         Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
         chunk("IHDR", ihdr),

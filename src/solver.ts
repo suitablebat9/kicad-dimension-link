@@ -14,6 +14,9 @@ export type Constraint = {
     | "distance"
     | "alignX"
     | "alignY"
+    | "horizontal"
+    | "vertical"
+    | "perpendicular"
     | "equalX"
     | "equalY";
   items: string[];
@@ -38,6 +41,9 @@ const kinds = [
   "distance",
   "alignX",
   "alignY",
+  "horizontal",
+  "vertical",
+  "perpendicular",
   "equalX",
   "equalY",
 ];
@@ -61,7 +67,7 @@ export function validate(points: Point[], constraints: Constraint[]) {
     const n = c.kind === "fixed" ? 1 : c.kind.startsWith("equal") ? 3 : 2;
     if (
       !Array.isArray(c.items) ||
-      (c.kind.startsWith("equal")
+      (c.kind === "perpendicular" ? ![3,4].includes(c.items.length) : c.kind.startsWith("equal")
         ? c.items.length < n
         : c.items.length !== n) ||
       c.items.length > 100 ||
@@ -72,6 +78,12 @@ export function validate(points: Point[], constraints: Constraint[]) {
       throw Error(
         `${c.id}: a referenced footprint is missing. Remove or repair this constraint.`,
       );
+    if (c.kind === "perpendicular") {
+      const ps = c.items.map(id => points.find(p => p.id === id)!);
+      const [a,b] = ps, d = ps.at(-1)!, start = ps.length === 3 ? a : ps[2];
+      if (Math.min(Math.hypot(b.x-a.x,b.y-a.y),Math.hypot(d.x-start.x,d.y-start.y)) < 0.00001)
+        throw Error(`${c.id}: perpendicular segments must have nonzero length (at least 0.00001 mm).`);
+    }
     if (
       ["dx", "dy", "distance"].includes(c.kind) &&
       (typeof c.value !== "number" ||
@@ -98,6 +110,22 @@ export function solve(input: Point[], constraints: Constraint[]): Solution {
   validate(input, constraints);
   const points = input.map((p) => ({ ...p })),
     byId = new Map(points.map((p) => [p.id, p]));
+  // Three anchors describe AB and AC; four describe AB and CD. An explicit
+  // distance drives its segment length; otherwise retain the original length.
+  // Length rows prevent collapse from satisfying a right angle.
+  const segmentLength = (a: Point, b: Point) => {
+    const distance = constraints.find(c => c.kind === "distance" &&
+      c.items.includes(a.id) && c.items.includes(b.id));
+    const length = distance ? distance.value! : Math.hypot(b.x-a.x,b.y-a.y);
+    if (length < 0.00001)
+      throw Error("Constraints conflict: perpendicular segments require nonzero length.");
+    return length;
+  };
+  const perpendicular = constraints.filter(c => c.kind === "perpendicular").map(c => {
+    const ps = c.items.map(id => byId.get(id)!);
+    const [a,b] = ps, d = ps.at(-1)!, start = ps.length === 3 ? a : ps[2];
+    return {a,b,start,d,l1:segmentLength(a,b),l2:segmentLength(start,d)};
+  });
   const fixed = new Map<string, [number, number]>();
   for (const p of points) if (p.locked) fixed.set(p.id, [p.x, p.y]);
   for (const c of constraints.filter((c) => c.kind === "fixed")) {
@@ -140,9 +168,9 @@ export function solve(input: Point[], constraints: Constraint[]): Solution {
       const ps = c.items.map((id) => byId.get(id)!);
       const [a, b] = ps;
       if (c.kind === "fixed") continue;
-      if (c.kind === "dx" || c.kind === "alignX")
+      if (c.kind === "dx" || c.kind === "alignX" || c.kind === "vertical")
         rows.push(b.x - a.x - (c.kind === "dx" ? c.value! : 0));
-      if (c.kind === "dy" || c.kind === "alignY")
+      if (c.kind === "dy" || c.kind === "alignY" || c.kind === "horizontal")
         rows.push(b.y - a.y - (c.kind === "dy" ? c.value! : 0));
       if (c.kind === "distance")
         rows.push(Math.hypot(b.x - a.x, b.y - a.y) - c.value!);
@@ -152,8 +180,26 @@ export function solve(input: Point[], constraints: Constraint[]): Solution {
           rows.push(ps[i][axis] - 2 * ps[i - 1][axis] + ps[i - 2][axis]);
       }
     }
+    for (const {a,b,start,d,l1,l2} of perpendicular) {
+      const ux=b.x-a.x, uy=b.y-a.y, vx=d.x-start.x, vy=d.y-start.y;
+      const u=Math.hypot(ux,uy),v=Math.hypot(vx,vy);
+      // Normalized cosine times the shorter original length gives a mm
+      // residual independent of coordinate origin and segment length ratio.
+      rows.push((ux*vx+uy*vy)/Math.max(u*v,1e-20)*Math.min(l1,l2),u-l1,v-l2);
+    }
     return rows;
   };
+  // Parallel segments are a stationary point of the angular residual.
+  // Break that symmetry deterministically using only an available endpoint.
+  for (const {a,b,start,d,l1,l2} of perpendicular) {
+    const ux=b.x-a.x,uy=b.y-a.y,vx=d.x-start.x,vy=d.y-start.y;
+    if (Math.abs(ux*vy-uy*vx) < 1e-9*l1*l2) {
+      if (!fixed.has(d.id)) {d.x-=uy/l1*l2*0.01;d.y+=ux/l1*l2*0.01;}
+      else if (!fixed.has(start.id)) {start.x+=uy/l1*l2*0.01;start.y-=ux/l1*l2*0.01;}
+      else if (!fixed.has(b.id)) {b.x-=vy/l2*l1*0.01;b.y+=vx/l2*l1*0.01;}
+      else if (!fixed.has(a.id)) {a.x+=vy/l2*l1*0.01;a.y-=vx/l2*l1*0.01;}
+    }
+  }
   // Coincident centers have an undefined radial gradient; choose deterministic +X.
   for (const c of constraints.filter(
     (c) => c.kind === "distance" && c.value! > 0,

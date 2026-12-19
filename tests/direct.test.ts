@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, writeFileSync, rmSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { captureAnchor, DirectEngine, planDirect, distanceValue, stateKey, linkedMoveItems, type State, type Link } from "../src/direct";
@@ -41,7 +41,7 @@ test("invalid values and locked conflicts produce no plan or mutation",()=>{
 });
 
 class Mock {
-  state:State;baseline:State; calls:{name:string,data:any}[]=[];pending:any[]=[];create=false;race=false;reject=false;
+  state:State;baseline:State; calls:{name:string,data:any}[]=[];pending:any[]=[];create=false;race=false;reject=false;rejectCreate=false;selectedDimensions:string[]=[];
   constructor(s:State){this.state=structuredClone(s);this.baseline=structuredClone(s);}
   snapshot(){return structuredClone(this.state.board);}
   selection(){return ["B"];}
@@ -49,6 +49,7 @@ class Mock {
     this.calls.push({name,data});
     if(name==="ClearSelection"||name==="AddToSelection")return{status:1};
     if(name==="GetItems")return{status:1,items:this.state.dims.map(d=>pack("kiapi.board.types.Dimension",d))};
+    if(name==="GetSelection")return{status:1,items:this.state.dims.filter(d=>this.selectedDimensions.includes(d.id.value)).map(d=>pack("kiapi.board.types.Dimension",d))};
     if(name==="RunAction"){
       if(data.action==="common.Interactive.undo") {
         this.state=structuredClone(this.baseline);
@@ -62,8 +63,8 @@ class Mock {
     }
     if(name==="BeginCommit")return{id:{value:"commit"}};
     if(name==="UpdateItems"||name==="CreateItems"){
-      this.pending=data.items;this.create=name==="CreateItems";
-      return{status:1,[this.create?"createdItems":"updatedItems"]:data.items.map(()=>({status:{code:this.reject?2:1}}))};
+      this.pending.push(...data.items);this.create=name==="CreateItems";
+      return{status:1,[this.create?"createdItems":"updatedItems"]:data.items.map(()=>({status:{code:this.reject||(this.create&&this.rejectCreate)?2:1}}))};
     }
     if(name==="EndCommit"){
       if(data.action===1)for(const item of this.pending){
@@ -213,4 +214,108 @@ test("native Undo between footprint and dimension reads retries without applying
  mock.snapshot=()=>{if(++reads===2)relocate(mock,"B",125,80);return original();};
  await expect(engine.tick()).rejects.toThrow("busy: board changed during snapshot");
  expect(mock.calls.some(c=>c.name==="BeginCommit"||c.name==="RunAction")).toBe(false);
+}));
+
+function secondLine(mock:Mock,engine:DirectEngine) {
+ for(const [id,x,y] of [["C",140,110],["D",160,130]] as const){
+  const data=structuredClone(mock.state.board.raw[0].data);data.id.value=id;data.position={xNm:x*1e6,yNm:y*1e6};
+  mock.state.board.raw.push({data,any:pack("kiapi.board.types.FootprintInstance",data)});
+  mock.state.board.points.push({id,ref:id,x,y,locked:false});
+ }
+ const d=structuredClone(mock.state.dims[0]);d.id.value="second";d.overrideText=String(Math.hypot(20,20));d.aligned.start={xNm:140e6,yNm:110e6};d.aligned.end={xNm:160e6,yNm:130e6};mock.state.dims.push(d);
+ engine.links=[...structuredClone(links),{id:"second",a:{owner:"C"},b:{owner:"D"}}];
+ mock.baseline=structuredClone(mock.state);engine.adopt(engine.read());mock.selectedDimensions=["dimension","second"];
+}
+test("H/V planning updates attached endpoints and readback detects axis violations",async()=>withEngine(async(engine,mock)=>{
+ for(const kind of ["horizontal","vertical"] as const){
+  mock.state=structuredClone(mock.baseline);relocate(mock,"B",120,100);mock.state.dims[0].overrideText=kind==="horizontal"?"H":"V";
+  engine.links=[{...links[0],kind}];
+  engine.transaction(engine.read(),planDirect(mock.state,engine.links));engine.verify(engine.read());
+  const [a,b]=mock.state.board.points;
+  expect(kind==="horizontal"?b.y-a.y:b.x-a.x).toBe(0);
+  expect(mock.state.dims[0].aligned.end).toEqual({xNm:b.x*1e6,yNm:b.y*1e6});
+  relocate(mock,"B",b.x+1,b.y+1);expect(()=>engine.verify(engine.read())).toThrow("constraint");
+ }
+}));
+test("distance and H/V relations solve together through direct planning",async()=>withEngine(async(engine,mock)=>{
+ for(const kind of ["horizontal","vertical"] as const){
+  mock.state=structuredClone(mock.baseline);
+  const dim=structuredClone(mock.state.dims[0]);dim.id.value="axis";dim.overrideText=kind==="horizontal"?"H":"V";mock.state.dims.push(dim);
+  mock.state.dims[0].overrideText="45";engine.links=[...structuredClone(links),{...links[0],id:"axis",kind}];
+  engine.transaction(engine.read(),planDirect(mock.state,engine.links));engine.verify(engine.read());
+  const [a,b]=mock.state.board.points;expect(Math.hypot(b.x-a.x,b.y-a.y)).toBeCloseTo(45,5);
+  expect(kind==="horizontal"?b.y-a.y:b.x-a.x).toBe(0);
+ }
+}));
+test("H/V mouse picks create a relation and solved geometry in the same commit",async()=>{
+ for(const kind of ["horizontal","vertical"] as const) await withEngine(async(engine,mock)=>{
+  relocate(mock,"B",120,100);mock.state.dims[0].overrideText=String(Math.hypot(40,20));mock.state.dims[0].aligned.end={xNm:120e6,yNm:100e6};
+  mock.baseline=structuredClone(mock.state);const before=engine.read();engine.adopt(before);
+  engine.armed={state:before,ids:new Set(["dimension"]),kind};
+  mock.state.dims.push({id:{value:"picker"},layer:0,radial:{center:{xNm:80e6,yNm:80e6},radiusPoint:{xNm:120e6,yNm:100e6}}});
+  await engine.tick();engine.verify(engine.read());
+  expect(engine.links.at(-1)?.kind).toBe(kind);expect(mock.state.dims.at(-1)?.overrideText).toBe(kind==="horizontal"?"H":"V");
+  expect(mock.state.dims.some(d=>d.radial)).toBe(false);
+  expect(mock.calls.filter(c=>c.name==="BeginCommit")).toHaveLength(1);
+  expect(mock.calls.filter(c=>["UpdateItems","CreateItems","EndCommit"].includes(c.name)).map(c=>c.name)).toEqual(["UpdateItems","CreateItems","EndCommit"]);
+  expect(mock.calls.some(c=>c.data.action==="pcbnew.InteractiveEdit.properties")).toBe(false);
+ });
+});
+test("invalid picks restore temporary geometry before anchor validation",async()=>{
+ for(const kind of ["distance","horizontal","vertical"] as const) await withEngine(async(engine,mock)=>{
+  const before=engine.read();engine.adopt(before);const links=structuredClone(engine.links);
+  engine.armed={state:before,ids:new Set(["dimension"]),kind};
+  mock.state.dims.push({id:{value:"picker"},layer:0,radial:{center:{xNm:80e6,yNm:80e6},radiusPoint:{xNm:80e6,yNm:80e6}}});
+  await expect(engine.tick()).rejects.toThrow();
+  expect(mock.state).toEqual(mock.baseline);expect(engine.links).toEqual(links);
+  expect(mock.calls.some(c=>c.name==="BeginCommit")).toBe(false);
+ });
+});
+test("conflicting locked H/V picks restore the native pick without metadata or a commit",async()=>{
+ for(const kind of ["horizontal","vertical"] as const) await withEngine(async(engine,mock)=>{
+  relocate(mock,"B",120,100);mock.state.dims[0].overrideText=String(Math.hypot(40,20));mock.state.dims[0].aligned.end={xNm:120e6,yNm:100e6};
+  for(const p of mock.state.board.points)p.locked=true;
+  for(const raw of mock.state.board.raw){raw.data.locked=2;raw.any=pack("kiapi.board.types.FootprintInstance",raw.data);}
+  mock.baseline=structuredClone(mock.state);const before=engine.read();engine.adopt(before);const originalLinks=structuredClone(engine.links);
+  engine.armed={state:before,ids:new Set(["dimension"]),kind};
+  mock.state.dims.push({id:{value:"picker"},layer:0,radial:{center:{xNm:80e6,yNm:80e6},radiusPoint:{xNm:120e6,yNm:100e6}}});
+  await expect(engine.tick()).rejects.toThrow("conflict");
+  expect(mock.state).toEqual(mock.baseline);expect(mock.state.dims.some(d=>d.radial)).toBe(false);
+  expect(engine.links).toEqual(originalLinks);expect(engine.armed).toBeUndefined();expect(existsSync(engine.sidecar())).toBe(false);
+  expect(mock.calls.some(c=>c.name==="BeginCommit")).toBe(false);
+  expect(mock.calls.filter(c=>c.name==="RunAction").map(c=>c.data.action)).toEqual(["common.Interactive.cancel","common.Interactive.undo"]);
+ });
+});
+test("perpendicular creation updates geometry and creates its marker in one commit",async()=>withEngine(async(engine,mock)=>{
+ secondLine(mock,engine);engine.createPerpendicular();engine.verify(engine.read());
+ expect(mock.calls.filter(c=>c.name==="BeginCommit")).toHaveLength(1);
+ expect(mock.calls.filter(c=>["UpdateItems","CreateItems","EndCommit"].includes(c.name)).map(c=>c.name)).toEqual(["UpdateItems","CreateItems","EndCommit"]);
+ expect(mock.state.dims).toHaveLength(3);expect(engine.links.at(-1)?.kind).toBe("perpendicular");
+ expect(new Set(linkedMoveItems(mock.state,engine.links,["D"]))).toEqual(new Set(["A","B","C","D",...mock.state.dims.map(d=>d.id.value)]));
+ const restored=new DirectEngine(mock as any);restored.adopt(restored.read());expect(restored.links).toEqual(engine.links);expect(restored.links[0].kind).toBeUndefined();restored.verify(restored.read());
+}));
+test("rejected perpendicular marker rolls back both batches and does not persist links",async()=>withEngine(async(engine,mock)=>{
+ secondLine(mock,engine);const before=structuredClone(mock.state),oldLinks=structuredClone(engine.links);mock.rejectCreate=true;
+ expect(()=>engine.createPerpendicular()).toThrow("rejected");expect(mock.state).toEqual(before);expect(engine.links).toEqual(oldLinks);
+ expect(mock.calls.filter(c=>c.name==="EndCommit").map(c=>c.data.action)).toEqual([2]);expect(mock.pending).toEqual([]);
+}));
+test("perpendicular creation refuses selection errors, missing anchors, degeneration and locked conflicts",async()=>withEngine(async(engine,mock)=>{
+ secondLine(mock,engine);const baseline=structuredClone(mock.state),originalLinks=structuredClone(engine.links);
+ const refusal=(pattern:string)=>{mock.calls=[];expect(()=>engine.createPerpendicular()).toThrow(pattern);expect(mock.calls.some(c=>c.name==="BeginCommit")).toBe(false);};
+ mock.selectedDimensions=["dimension"];refusal("exactly two");mock.selectedDimensions=["dimension","second"];
+ engine.links[1].kind="horizontal";refusal("two distance");engine.links=structuredClone(originalLinks);
+ engine.links[1].b.owner="missing";refusal("missing");engine.links=structuredClone(originalLinks);
+ relocate(mock,"D",140,110);refusal("nonzero");mock.state=structuredClone(baseline);
+ mock.state.board.points.forEach(p=>p.locked=true);refusal("conflict");
+}));
+test("editing a pad-anchored distance retains its perpendicular relation",async()=>withEngine(async(engine,mock)=>{
+ secondLine(mock,engine);
+ for(const raw of mock.state.board.raw){
+  raw.data.definition.items.push(pack("kiapi.board.types.Pad",{id:{value:"pad"+raw.data.id.value},position:raw.data.position}) as never);
+  raw.any=pack("kiapi.board.types.FootprintInstance",raw.data);
+ }
+ for(const l of engine.links)for(const anchor of [l.a,l.b])anchor.feature="pad"+anchor.owner;
+ engine.createPerpendicular();mock.baseline=structuredClone(mock.state);
+ mock.state.dims[0].overrideText="45";await engine.tick();engine.verify(engine.read());
+ const [a,b]=mock.state.board.points;expect(Math.hypot(b.x-a.x,b.y-a.y)).toBeCloseTo(45,5);
 }));

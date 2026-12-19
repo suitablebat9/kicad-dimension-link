@@ -4,7 +4,20 @@ import { boardPath, fingerprint as snapshotFingerprint, type Snapshot } from "./
 import { solve, type Point, type Constraint } from "./solver";
 
 export type Anchor = { owner?: string; feature?: string; fixed?: [number, number] };
-export type Link = { id: string; a: Anchor; b: Anchor };
+export type Link = { id: string; a: Anchor; b: Anchor; kind?: "distance"|"horizontal"|"vertical"|"perpendicular"; c?: Anchor; d?: Anchor };
+const anchors=(l:Link):Anchor[]=>l.kind==="perpendicular"?[l.a,l.b,l.c!,l.d!]:[l.a,l.b];
+const linkKind=(l:Link)=>l.kind||"distance";
+function relationError(s:Snapshot,l:Link,d:any) {
+ const [a,b,c,e]=anchors(l).map(p=>resolveAnchor(s,p));
+ if(linkKind(l)==="horizontal")return Math.abs(b[1]-a[1]);
+ if(linkKind(l)==="vertical")return Math.abs(b[0]-a[0]);
+ if(linkKind(l)==="perpendicular"){
+  const u=[b[0]-a[0],b[1]-a[1]],v=[e[0]-c[0],e[1]-c[1]],n=Math.hypot(...u),m=Math.hypot(...v);
+  if(n<0.000001||m<0.000001)throw Error("Perpendicular lines must have nonzero length.");
+  return Math.abs(u[0]*v[0]+u[1]*v[1])/Math.max(n,m);
+ }
+ return Math.abs(Math.hypot(b[0]-a[0],b[1]-a[1])-distanceValue(d));
+}
 export type State = { board: Snapshot; dims: any[] };
 const xy = (p: any): [number, number] => [(p?.xNm || 0) / 1e6, (p?.yNm || 0) / 1e6];
 const vector = (p: number[]) => ({ xNm: Math.round(p[0] * 1e6), yNm: Math.round(p[1] * 1e6) });
@@ -61,9 +74,9 @@ export function captureAnchor(s: Snapshot, point: [number, number], allowFixed: 
 export function linkedMoveItems(s:State,links:Link[],selected:string[]) {
   const owners=new Set(selected),active=links.filter(l=>s.dims.some(d=>d.id.value===l.id));
   let added=true;
-  while(added){added=false;for(const l of active)if((l.a.owner&&owners.has(l.a.owner))||(l.b.owner&&owners.has(l.b.owner)))for(const a of [l.a,l.b])if(a.owner&&!owners.has(a.owner)){owners.add(a.owner);added=true;}}
-  const linked=active.filter(l=>(l.a.owner&&owners.has(l.a.owner))||(l.b.owner&&owners.has(l.b.owner)));
-  for(const l of linked)for(const a of [l.a,l.b]){
+  while(added){added=false;for(const l of active)if(anchors(l).some(a=>a.owner&&owners.has(a.owner)))for(const a of anchors(l))if(a.owner&&!owners.has(a.owner)){owners.add(a.owner);added=true;}}
+  const linked=active.filter(l=>anchors(l).some(a=>a.owner&&owners.has(a.owner)));
+  for(const l of linked)for(const a of anchors(l)){
     resolveAnchor(s.board,a);
     if(!a.owner)throw Error("This connected set has a fixed anchor and cannot move as a group.");
   }
@@ -78,9 +91,13 @@ export function planDirect(s: State, links: Link[], movedOwners: string[] = []) 
     constraints.push({id:"move:"+id,kind:"fixed",items:[id],x:p.x,y:p.y});
   }
   const active = links.filter(l => s.dims.some(d => d.id.value === l.id));
+  const nodes=new Map<string,string>();
   const anchorNode = (a: Anchor, id: string) => {
     const p = resolveAnchor(s.board, a);
     if (a.owner && !a.feature) return a.owner;
+    const key=JSON.stringify([a.owner||null,a.feature||null,a.fixed||null]);
+    if(nodes.has(key))return nodes.get(key)!;
+    nodes.set(key,id);
     points.push({ id, ref: "anchor", x:p[0], y:p[1], locked: !a.owner });
     if (a.owner) {
       const owner = s.board.points.find(p => p.id === a.owner)!;
@@ -93,7 +110,15 @@ export function planDirect(s: State, links: Link[], movedOwners: string[] = []) 
     const d = s.dims.find(d => d.id.value === link.id);
     if (!d.aligned) throw Error("Driving dimension type changed; no geometry was moved.");
     const a = anchorNode(link.a,link.id+"a"), b = anchorNode(link.b,link.id+"b");
-    constraints.push({ id:link.id, kind:"distance", items:[a,b], value:distanceValue(d) });
+    const kind=linkKind(link);
+    if(kind==="perpendicular") {
+      if(!link.c||!link.d)throw Error("Perpendicular constraint is missing line anchors.");
+      const c=anchorNode(link.c,link.id+"c"),e=anchorNode(link.d,link.id+"d");
+      const ids=[a,b,c,e],unique=[...new Set(ids)];
+      let items=ids;
+      if(unique.length===3){const vertex=ids.find((v,i)=>ids.indexOf(v)!==i)!;items=[vertex,...unique.filter(v=>v!==vertex)];}
+      constraints.push({id:link.id,kind,items});
+    } else constraints.push({ id:link.id, kind, items:[a,b], ...(kind==="distance"?{value:distanceValue(d)}:{}) });
   }
   const solved = solve(points, constraints), targets = new Map(solved.points.map(p => [p.id,p]));
   const items = solved.moves.filter(m => s.board.points.some(p => p.id === m.id)).map(m => moveFootprint(s.board.raw.find((r:any)=>r.data.id.value===m.id)!.any, Math.round((m.to[0]-m.from[0])*1e6), Math.round((m.to[1]-m.from[1])*1e6)));
@@ -113,7 +138,7 @@ export function planDirect(s: State, links: Link[], movedOwners: string[] = []) 
 
 export class DirectEngine {
   previous?: State;
-  armed?: { state: State; ids: Set<string> };
+  armed?: { state: State; ids: Set<string>; kind?: "distance"|"horizontal"|"vertical" };
   links: Link[] = [];
   path = "";
   known = new Set<string>();
@@ -151,13 +176,14 @@ export class DirectEngine {
     writeFileSync(temp,JSON.stringify({version:2,board:this.path,links:this.links},null,2),{mode:0o600});
     renameSync(temp,this.sidecar());
   }
-  transaction(s: State, items: any[], create=false, message="Dimension Link: edit driving distance") {
+  transaction(s: State, items: any[], create=false, message="Dimension Link: edit driving distance", newId?:string) {
     const id=this.ipc.call("BeginCommit",{header:s.board.header}).id;
     if (!id?.value) throw Error("Native undo transaction unavailable.");
     try {
-      const r=this.ipc.call(create?"CreateItems":"UpdateItems",{header:s.board.header,items});
-      const results=create?r.createdItems:r.updatedItems;
-      if(r.status!==1 || results?.length!==items.length || results.some((i:any)=>i.status?.code!==1)) throw Error("KiCad rejected a dimension or footprint update.");
+      const batches=newId?[{create:false,items:items.filter(i=>unpack(i).id.value!==newId)},{create:true,items:items.filter(i=>unpack(i).id.value===newId)}]:[{create,items}];
+      for(const batch of batches){if(!batch.items.length)continue;const r=this.ipc.call(batch.create?"CreateItems":"UpdateItems",{header:s.board.header,items:batch.items});
+      const results=batch.create?r.createdItems:r.updatedItems;
+      if(r.status!==1 || results?.length!==batch.items.length || results.some((i:any)=>i.status?.code!==1)) throw Error("KiCad rejected a dimension or footprint update.");}
       this.ipc.call("EndCommit",{id,action:1,header:s.board.header,message:create?"Dimension Link: create driving distance":message});
     } catch(e) { this.ipc.call("EndCommit",{id,action:2,header:s.board.header}); throw e; }
   }
@@ -171,7 +197,7 @@ export class DirectEngine {
     this.ipc.call("RunAction",{action:"common.Interactive.redo"});
     throw Error("Another board edit intervened; restored Undo and refused the constraint update.");
   }
-  async start() {
+  async start(kind:"distance"|"horizontal"|"vertical"="distance") {
     const s=this.read(); this.adopt(s);
     const enabled=this.ipc.call("kiapi.board.commands.GetBoardEnabledLayers",{board:s.board.document});
     if(!enabled.layers.includes(43)) {
@@ -180,8 +206,27 @@ export class DirectEngine {
     }
     const visible=this.ipc.call("kiapi.board.commands.GetVisibleLayers",{board:s.board.document}).layers;
     this.ipc.call("kiapi.board.commands.SetVisibleLayers",{board:s.board.document,layers:[...new Set([...visible,43])]});
-    this.armed={state:s,ids:new Set(s.dims.map(d=>d.id.value))};
+    this.armed={state:s,ids:new Set(s.dims.map(d=>d.id.value)),kind};
     if(this.ipc.call("RunAction",{action:"pcbnew.InteractiveDrawing.radialDimension"}).status!==1) throw Error("The stock two-point dimension tool is unavailable.");
+  }
+  createPerpendicular(chosen?:string[]) {
+    const s=this.read();if(boardPath(s.board)!==this.path||!this.previous)this.adopt(s);
+    const selected=chosen?undefined:this.ipc.call("GetSelection",{header:s.board.header,types:[15]});
+    const ids=chosen||(selected?.items||[]).map((item:any)=>unpack(item).id.value);
+    if(ids.length!==2||new Set(ids).size!==2)throw Error("Select exactly two driving dimensions, then choose Constrain Perpendicular.");
+    const lines=ids.map((id:string)=>this.links.find(l=>l.id===id&&linkKind(l)==="distance"));
+    if(lines.some((l:Link|undefined)=>!l))throw Error("Perpendicular requires two distance dimensions created by Dimension Link.");
+    if(this.links.filter(l=>s.dims.some(d=>d.id.value===l.id)).length>=35)throw Error("Use at most 35 active constraints.");
+    const [first,second]=lines as [Link,Link];
+    for(const line of [first,second]){const a=resolveAnchor(s.board,line.a),b=resolveAnchor(s.board,line.b);if(Math.hypot(a[0]-b[0],a[1]-b[1])<0.00001)throw Error("Perpendicular lines must have nonzero length.");}
+    this.verify(s);
+    const d=structuredClone(s.dims.find(d=>d.id.value===first.id));d.id={value:crypto.randomUUID()};d.overrideTextEnabled=true;d.overrideText="⊥";
+    d.aligned.height.valueNm=(d.aligned.height.valueNm||5000000)+3000000;
+    const link:Link={id:d.id.value,kind:"perpendicular",a:first.a,b:first.b,c:second.a,d:second.b};
+    const links=[...this.links.filter(l=>s.dims.some(d=>d.id.value===l.id)),link];
+    const items=planDirect({...s,dims:[...s.dims,d]},links);
+    this.transaction(s,items,false,"Dimension Link: perpendicular",d.id.value);
+    this.links=links;this.save();this.verify(this.read());
   }
   startLinkedMove() {
     const s=this.read();
@@ -213,24 +258,29 @@ export class DirectEngine {
       const newDims=s.dims.filter(d=>!this.armed!.ids.has(d.id.value));
       if(!newDims.length) return;
       if(newDims.length!==1 || !newDims[0].radial || fingerprint(s.board)!==fingerprint(this.armed.state.board)) throw Error("Board changed while picking; no constraint was created.");
-      const old=newDims[0], before=this.armed.state; this.armed=undefined;
+      const old=newDims[0], before=this.armed.state,kind=this.armed.kind||"distance"; this.armed=undefined;
+      // Once the pick is identified, restore it before any validation can fail.
+      // undoTo verifies the exact baseline and refuses unrelated board edits.
+      this.ipc.call("RunAction",{action:"common.Interactive.cancel"});
+      this.ipc.call("ClearSelection",{header:s.board.header});
+      await this.undoTo(before);
       const a=captureAnchor(s.board,xy(old.radial.center),true), b=captureAnchor(s.board,xy(old.radial.radiusPoint),false);
       if(a.owner && a.owner===b.owner) throw Error("Pick points on different footprints.");
       const value=Math.hypot(...xy(old.radial.center).map((n,i)=>n-xy(old.radial.radiusPoint)[i]) as [number,number]);
       const retained=this.links.filter(l=>before.dims.some(d=>d.id.value===l.id));
       if(value<=0 || value>2000 || retained.length>=35) throw Error("Use distinct points within 2000 mm and at most 35 driving dimensions.");
-      const d={...old,id:{value:crypto.randomUUID()},radial:undefined,aligned:{start:old.radial.center,end:old.radial.radiusPoint,height:{valueNm:5000000},extensionHeight:{valueNm:600000}},layer:43,prefix:"",overrideTextEnabled:true,overrideText:String(value),unit:4};
-      this.ipc.call("RunAction",{action:"common.Interactive.cancel"});
-      this.ipc.call("ClearSelection",{header:s.board.header});
-      await this.undoTo(before);
+      const d={...old,id:{value:crypto.randomUUID()},radial:undefined,aligned:{start:old.radial.center,end:old.radial.radiusPoint,height:{valueNm:5000000},extensionHeight:{valueNm:600000}},layer:43,prefix:"",overrideTextEnabled:true,overrideText:kind==="distance"?String(value):kind==="horizontal"?"H":"V",unit:4};
+      const link:Link={id:d.id.value,a,b,kind};
+      const nextLinks=[...retained,link];
+      const planned=kind==="distance"?undefined:planDirect({...before,dims:[...before.dims,d]},nextLinks);
       // Creating a new native undo branch invalidates the old redo branch.
-      this.links=[...retained,{id:d.id.value,a,b}]; this.save();
-      this.transaction(before,[pack("kiapi.board.types.Dimension",d)],true);
+      this.transaction(before,planned||[pack("kiapi.board.types.Dimension",d)],true,"Dimension Link: create constraint",planned?d.id.value:undefined);
+      this.links=nextLinks;this.save();
       const after=this.read();
       if(!after.dims.some(q=>q.id.value===d.id.value) || after.dims.some(q=>q.id.value===old.id.value)) throw Error("Created dimension did not match readback.");
       this.adopt(after);
       this.ipc.call("AddToSelection",{header:s.board.header,items:[d.id]});
-      this.ipc.call("RunAction",{action:"pcbnew.InteractiveEdit.properties"});
+      if(kind==="distance")this.ipc.call("RunAction",{action:"pcbnew.InteractiveEdit.properties"});
       return;
     }
     const key=stateKey(s);
@@ -242,7 +292,7 @@ export class DirectEngine {
     const before=this.previous!;
     if(!changed.length) {
       const active=this.links.filter(l=>s.dims.some(d=>d.id.value===l.id)),moved=new Set<string>();
-      for(const link of active)for(const a of [link.a,link.b]) {
+      for(const link of active)for(const a of anchors(link)) {
         if(!a.owner)continue;
         const old=resolveAnchor(before.board,a),now=resolveAnchor(s.board,a);
         if(Math.hypot(old[0]-now[0],old[1]-now[1])>0.0000005)moved.add(a.owner);
@@ -283,7 +333,7 @@ export class DirectEngine {
     for(const link of this.links) {
       const d=after.dims.find(d=>d.id.value===link.id); if(!d) continue;
       const a=resolveAnchor(after.board,link.a),b=resolveAnchor(after.board,link.b);
-      if(Math.abs(Math.hypot(a[0]-b[0],a[1]-b[1])-distanceValue(d))>0.000002) throw Error("Readback differs from the solved distance; use native Undo.");
+      if(relationError(after.board,link,d)>0.000002) throw Error(linkKind(link)==="distance"?"Readback differs from the solved distance; use native Undo.":"Readback differs from the solved constraint; use native Undo.");
       if(!d.aligned || Math.hypot(...xy(d.aligned.start).map((v,i)=>v-a[i]) as [number,number])>0.000002 || Math.hypot(...xy(d.aligned.end).map((v,i)=>v-b[i]) as [number,number])>0.000002)throw Error("Dimension endpoints differ from their footprint anchors; use native Undo.");
     }
     this.adopt(after);

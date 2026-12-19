@@ -146,14 +146,40 @@ class _Events(wx.EventFilter):
             _close(event)
         return wx.EventFilter.Event_Skip
 
-def _launch(mode):
+def _launch(mode, extra=()):
     if _retired:
         return
     board = pcbnew.GetBoard()
     if not board or not board.GetFileName() or not _exe.is_file():
         return
     socket = _socket()
-    return subprocess.Popen([str(_exe), mode, "--socket", str(socket), "--expected-board", board.GetFileName(), "--host-pid", str(os.getpid())], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return subprocess.Popen([str(_exe), mode, "--socket", str(socket), "--expected-board", board.GetFileName(), "--host-pid", str(os.getpid())] + list(extra), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+def _perpendicular_dialog():
+    board = pcbnew.GetBoard()
+    if not board or not board.GetFileName():
+        return
+    try:
+        data = json.loads(Path(board.GetFileName() + ".dimension-link-direct.json").read_text())
+        drawings = {item.m_Uuid.AsString() for item in board.GetDrawings()}
+        refs = {item.m_Uuid.AsString(): item.GetReference() for item in board.GetFootprints()}
+        links = [link for link in data["links"] if link.get("kind", "distance") == "distance" and link["id"] in drawings]
+        choices = ["%s → %s (%s)" % (refs.get(link["a"].get("owner"), "Fixed point"), refs.get(link["b"].get("owner"), "Fixed point"), link["id"][:8]) for link in links]
+    except (OSError, ValueError, KeyError):
+        links, choices = [], []
+    if len(links) < 2:
+        wx.MessageBox("Create at least two driving distance dimensions first.", "Dimension Link", wx.OK | wx.ICON_INFORMATION)
+        return
+    dialog = wx.MultiChoiceDialog(None, "Choose exactly two driving lines to keep at 90°.", "Constrain Perpendicular", choices)
+    try:
+        if dialog.ShowModal() == wx.ID_OK:
+            selected = dialog.GetSelections()
+            if len(selected) != 2:
+                wx.MessageBox("Choose exactly two driving lines.", "Dimension Link", wx.OK | wx.ICON_WARNING)
+                return
+            _launch("--perpendicular", ["--dimensions", json.dumps([links[i]["id"] for i in selected])])
+    finally:
+        dialog.Destroy()
 
 def _tick(event):
     global _last_notice, _ticks, _linked_move_process, _linked_move_finishing
@@ -178,26 +204,51 @@ def _tick(event):
         pass
 
 class DimensionLink(pcbnew.ActionPlugin):
+    mode = "add"
+    title = "Constrain Distance"
+    icon = "dimension"
+    tooltip = "Pick two footprint or pad points, then edit the native dimension Value."
     def defaults(self):
-        self.name = "Constrain Distance"
+        self.name = self.title
         self.category = "Modify PCB"
-        self.description = "Pick two footprint or pad points, then edit the native dimension Value."
+        self.description = self.title + ": " + self.tooltip
         self.show_toolbar_button = True
-        self.icon_file = str(_root / "icons" / "dimension-light-24.png")
-        self.dark_icon_file = str(_root / "icons" / "dimension-dark-24.png")
+        self.icon_file_name = str(_root / "icons" / (self.icon + "-light-24.png"))
+        self.dark_icon_file_name = str(_root / "icons" / (self.icon + "-dark-24.png"))
 
     def Run(self):
+        if self.mode == "perpendicular":
+            _perpendicular_dialog()
+            return
         target = _canvas()
         _report("starting", target)
         if not target:
             wx.MessageBox("Open the PCB canvas before starting Constrain Distance.", "Dimension Link", wx.OK | wx.ICON_WARNING)
             return
         target.SetFocus()
-        process = _launch("--add")
+        process = _launch("--" + self.mode)
         if process:
             wx.CallLater(10, _picker_ready, process, target)
 
 DimensionLink().register()
+class Horizontal(DimensionLink):
+    mode = "horizontal"
+    title = "Constrain Horizontal"
+    icon = "horizontal"
+    tooltip = "Pick two anchors to keep them at the same Y coordinate."
+class Vertical(DimensionLink):
+    mode = "vertical"
+    title = "Constrain Vertical"
+    icon = "vertical"
+    tooltip = "Pick two anchors to keep them at the same X coordinate."
+class Perpendicular(DimensionLink):
+    mode = "perpendicular"
+    title = "Constrain Perpendicular"
+    icon = "perpendicular"
+    tooltip = "Choose two driving distance lines to keep them at 90 degrees."
+Horizontal().register()
+Vertical().register()
+Perpendicular().register()
 _events = _Events()
 wx.EvtHandler.AddFilter(_events)
 _timer = wx.Timer(wx.GetApp())

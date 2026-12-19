@@ -16,7 +16,17 @@ The installed version runs in **unmodified KiCad 10.0.5** on macOS Apple Silicon
 
 Press **Escape** to cancel picking; an ordinary dimension drawn afterwards remains an annotation.
 
-An otherwise floating constraint group grounds its first reference. Native footprint locks remain fixed. Points on the same rigid footprint are refused. The solver preserves a nearby bearing where free; this is a distance constraint, not a separate horizontal/vertical constraint.
+An otherwise floating constraint group grounds its first reference. Native footprint locks remain fixed. Points on the same rigid footprint are refused. The solver preserves a nearby bearing where free.
+
+### Geometric relationships (development build)
+
+- **Constrain Horizontal**: pick two anchors to keep them at the same Y coordinate. The native annotation reads **H**.
+
+- **Constrain Vertical**: pick two anchors to keep them at the same X coordinate. The native annotation reads **V**.
+
+- **Constrain Perpendicular**: choose two existing Dimension Link distance lines in KiCad's native chooser. Their anchor-defined lines stay at 90°, preserving their driving lengths. The native annotation reads **⊥**.
+
+These commands appear under **Tools → External Plugins** and as separate toolbar buttons beside Constrain Distance: a horizontal line, a vertical line and a right angle. Hover for each command's description. Relationships share the distance solver, footprint locks, sidecar persistence and native Undo/Redo. H/V annotations identify the relation; use the distance dimension's **E** properties to edit a driving length. Native mouse acceptance for the new H/V commands is still pending; see the verification record before relying on this development build.
 
 ## Build and install
 
@@ -46,7 +56,7 @@ Save As and moving/renaming a board do not migrate the sidecar automatically. A 
 
 ## Scope and limits
 
-- Up to **35 active driving distances**, each greater than zero and at most 2000 mm; up to 150 movable footprints.
+- Up to **35 active constraints**; driving distances must be greater than zero and at most 2000 mm. Up to 150 movable footprints.
 
 - Whole-footprint translation only. Pad centres can be anchors, but individual pads are not moved within their footprint. Arbitrary graphics, edges and tracks are not movable targets.
 
