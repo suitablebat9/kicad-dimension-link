@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.2 — 2026-12-18
+<!-- release: 2aae9685b63ae437e84e8a7401879a46bdadf383 -->
+<!-- isc: ISC-P7, ISC-P8 -->
+
+Fix toolbar point picking and retained handlers across plugin refreshes; verified two mouse picks, native Value edit and Undo after three refreshes.
+
 ## 0.3.1 — 2026-12-18
 <!-- release: d31fcfd2a4ba7050da346c2c441cc1ab3ab016a6 -->
 <!-- isc: ISC-P2, ISC-P7 -->
