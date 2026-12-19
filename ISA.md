@@ -1,6 +1,6 @@
 ---
-phase: climbing
-progress: 8/12
+phase: complete
+progress: 12/12
 ---
 
 # Standard KiCad driving dimensions
@@ -88,6 +88,8 @@ The requested interaction is a plugin in standard KiCad: click two points and ed
 Evidence and practical limits: [VERIFICATION.md](VERIFICATION.md). Automated checks: `bun test` and `bun run typecheck`. Native checks used only a generated four-hole board.
 
 ## Decisions
+
+- Native acceptance for this extension used Move Exactly, native Value editing, native Undo/Redo and locked-move refusal on a generated model-bearing board. Automated tests cover chain/pad propagation and normalized Undo identity. A separate free-mouse preview claim is not made.
 
 - Footprint placement now triggers solving after the editor releases its interactive API busy state. The native drag preview is unchanged, and copper is not rerouted.
 
