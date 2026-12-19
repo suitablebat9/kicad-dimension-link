@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1 — 2026-12-18
+<!-- release: d31fcfd2a4ba7050da346c2c441cc1ab3ab016a6 -->
+<!-- isc: ISC-P2, ISC-P7 -->
+
+Verified two mouse clicks open native Dimension Properties; editing 30 to 35 mm moves geometry and one Undo restores it. Escape cancels incomplete picks.
+
 ## 0.3.0 — 2026-12-18
 <!-- release: 9718172d441fbdb4c1cf7a42425c4128a17af910 -->
 
