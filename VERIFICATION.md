@@ -1,16 +1,19 @@
 # Verification — standard KiCad plugin
 
-**Mouse acceptance passed.** The first-click report exposed a gap in the earlier keyboard-only replay: KiCad primes its radial tool with the previous cursor position. The adapter now clears that primed origin and explicitly consumes two mouse button pairs on the drawing panel or its canvas children, forwarding each release through KiCad's native snapped cursor-click action. Capture ends after the second point or Escape. Refresh Plugins retires the preceding filter and timer.
+**Toolbar mouse acceptance passed after reopening the earlier menu-only result.** The supplied recording showed toolbar activation retaining the stale cursor origin. Inspection found toolbar keyboard focus on a control rather than the drawing canvas, plus three retained event handlers in the existing session. The adapter now resolves the drawing canvas explicitly and restores its focus on both mouse down and release before forwarding KiCad's native snapped cursor-click action. Capture ends after the second point or Escape.
+
+KiCad replaces plugin module dictionaries during refresh, so cleanup based only on module globals missed retained handlers. The adapter now retires preceding live filters and timers across those dictionaries. After three actual Refresh Plugins actions, runtime inspection reports exactly one active filter and one timer. The final toolbar replay below then passed. Refreshing the existing main editor also reports one filter and one timer, with its loaded adapter SHA-256 matching the installed file (`9f09265fce446455a38b1c23b2dbf4377dd137f4c183b24a2d53ac5e55edda45`). The private runtime status contains handler counts and an adapter digest, without board contents or click coordinates.
 
 Actual mouse replay in standard KiCad: launch away from the first target; click H3=(80,110), then H1=(80,80). Exactly those two button clicks open native Properties at 30 mm. Editing to 35 mm moves linked geometry; API readback gives endpoints (80.138446,114.999726) and (80,80), separated by 35 mm within rounding tolerance. One native Undo restores the 30 mm dimension, its exact original endpoints, and every original footprint coordinate. Native screenshots show the resulting visible dimension. The mouse-position helper used explicitly authorized macOS cursor controls; button down/up used native app controls. Neither endpoint used Return as test input.
 
-Earlier coordinate-only automation left the hardware cursor behind its displayed software pointer. The authorized cursor-position probe removed that verifier mismatch. Event tracing also established that mouse events originate in GLCanvas, a child of the focused drawing panel; the final handler covers both and contains no diagnostic logging.
+Earlier coordinate-only automation left the hardware cursor behind its displayed software pointer. The authorized cursor-position probe removed that verifier mismatch. Event tracing also established that mouse events originate in GLCanvas, a child of the focused drawing panel; the final handler covers both. Runtime health reports loaded-code identity and active handler counts.
 
 Tested December 18, 2026, against the existing **unmodified KiCad 10.0.5** installation on macOS Apple Silicon. All board mutations used a generated four-hole PCB.
 
 | Outcome | Observed evidence | Result |
 | --- | --- | --- |
 | Installed standard-app action | Standard PCB Editor → Tools → External Plugins lists Constrain Distance; invoking that actual menu action starts the picker | Pass |
+| Toolbar activation after refresh | Three refreshes leave one filter/timer; actual toolbar button then two mouse picks opens Properties=30, edit35 and native Undo pass with no extra radial | Pass |
 | Exactly two mouse points | Actual button clicks H3 then H1 open native Properties=30; Undo readback confirms exact endpoints (80,110)–(80,80) | Pass |
 | Direct native edit | Change Value 40→45 and OK; API readback gives H3 x=80, H4 x=125, aligned dimension=45; no temporary radial remains | Pass |
 | Save/reopen relationships | Save at 45, quit/reopen in stock editor; automatic installed worker loads the UUID sidecar; native 45→50 edit gives H1 x=80 and H2 x=130 | Pass |

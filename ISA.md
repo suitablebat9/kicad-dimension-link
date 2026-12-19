@@ -1,6 +1,6 @@
 ---
 phase: complete
-progress: 7/7
+progress: 8/8
 ---
 
 # Standard KiCad driving dimensions
@@ -46,7 +46,9 @@ The requested interaction is a plugin in standard KiCad: click two points and ed
 
 - [x] ISC-P6: Native Undo restores geometry and dimension coherently. Probe: mouse-created 30→35 edit followed by one Undo restores 30 and all baseline coordinates; earlier Redo and creation-Undo checks passed.
 
-- [x] ISC-P7: Activation never consumes the stale cursor position as an endpoint. Probe: launch away from H3, mouse-click H3 then H1, and verify the dimension starts at H3. Escape after one mouse pick leaves no new dimension and releases capture.
+- [x] ISC-P7: Activation never consumes the stale cursor position as an endpoint, from the toolbar as well as the menu. Probe: actual toolbar activation leaves no placed origin; mouse clicks H3 then H1 open Properties=30. Native edit to35 and Undo restore exact anchors (80,110)–(80,80), with no extra radial. The recording reopened the prior menu-only acceptance.
+
+- [x] ISC-P8: Updating a running editor leaves exactly one active plugin filter and timer. Probe: three refreshes retain one filter and one timer, followed by the passing toolbar replay. Refresh in the existing main editor also migrates three retained handlers to one; its runtime adapter digest matches the installed source. Source inspection confirms KiCad removes modules from sys.modules before importing, so module-global cleanup alone cannot meet this criterion.
 
 ## Anti-criteria
 
@@ -69,6 +71,7 @@ The requested interaction is a plugin in standard KiCad: click two points and ed
 | ISC-P5 | Locked edit refusal; solver/service tests |
 | ISC-P6 | Native Undo/Redo and exact state readback |
 | ISC-P7 | Stale-cursor mouse replay; one-pick Escape cancellation |
+| ISC-P8 | Retained-runtime migration; three refreshes; toolbar replay |
 
 Evidence and practical limits: [VERIFICATION.md](VERIFICATION.md). Automated checks: `bun test` and `bun run typecheck`. Native checks used only a generated four-hole board.
 
@@ -76,7 +79,7 @@ Evidence and practical limits: [VERIFICATION.md](VERIFICATION.md). Automated che
 
 - The thin ActionPlugin/wx adapter receives mouse button pairs on the drawing panel and its GLCanvas children, forwarding one native cursor-click action per release. It clears the automatically primed origin before accepting picks.
 
-- Capture ends after the second release or Escape. Refresh Plugins retires the old filter and timer, preventing duplicate handling.
+- Capture ends after the second release or Escape. Reload cleanup must survive module replacement, and toolbar activation must resolve the drawing canvas independently of keyboard focus.
 
 - The TypeScript worker owns solving, stable UUID sidecars and transactions. The host adapter contains no geometry solver.
 

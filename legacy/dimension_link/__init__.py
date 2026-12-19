@@ -11,13 +11,26 @@ import signal
 import tempfile
 import pcbnew
 import wx
+import gc
 
-# KiCad reloads this module in place when Refresh Plugins is chosen.
-if "_timer" in globals():
-    _timer.Stop()
-    wx.GetApp().Unbind(wx.EVT_TIMER, source=_timer, handler=_tick)
-if "_events" in globals():
-    wx.EvtHandler.RemoveFilter(_events)
+# KiCad deletes modules before importing them again. Retire live objects from
+# previous module dictionaries, including older adapter versions.
+for _old in gc.get_objects():
+    if isinstance(_old, wx.EventFilter) and type(_old).__module__ == __name__:
+        _prior = type(_old).FilterEvent.__globals__
+        if _prior.get("__file__") != __file__ or _prior.get("_retired", False):
+            continue
+        _prior["_retired"] = True
+        _prior["_pick_window"] = None
+        _prior_timer = _prior.get("_timer")
+        if _prior_timer:
+            _prior_timer.Stop()
+            wx.GetApp().Unbind(wx.EVT_TIMER, source=_prior_timer, handler=_prior.get("_tick"))
+        wx.EvtHandler.RemoveFilter(_old)
+for _name in ("_old", "_prior", "_prior_timer"):
+    globals().pop(_name, None)
+_retired = False
+_adapter_digest = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
 _root = Path(__file__).resolve().parents[3] / "plugins" / "org.dimensionlink.kicad"
 _exe = _root / "dimension-link"
@@ -28,20 +41,39 @@ _prime_reset_id = int(wx.NewIdRef())
 _pick_window = None
 _pick_count = 0
 _left_held = False
+_diagnostic = _notice.with_name("status-" + str(os.getpid()) + ".json")
 
-def _picker_ready(process, attempts=0):
+def _report(state, target=None):
+    try:
+        _diagnostic.parent.mkdir(mode=0o700, exist_ok=True)
+        active = [x.FilterEvent.__globals__ for x in gc.get_objects() if isinstance(x, wx.EventFilter) and type(x).__module__ == __name__ and not x.FilterEvent.__globals__.get("_retired", False)]
+        _diagnostic.write_text(json.dumps({"state": state, "adapter_sha256": _adapter_digest, "active_filters": len(active), "active_timers": sum(1 for g in active if g.get("_timer") and g["_timer"].IsRunning()), "count": _pick_count, "canvas": _pick_window.GetName() if _pick_window else None, "target": target.GetName() if isinstance(target, wx.Window) else None}))
+    except (OSError, RuntimeError):
+        pass
+
+def _canvas():
+    focus = wx.Window.FindFocus()
+    frame = wx.GetTopLevelParent(focus) if focus else wx.GetApp().GetTopWindow()
+    if not frame:
+        return None
+    gal = wx.Window.FindWindowByName("GLCanvas", frame)
+    return gal.GetParent() if gal else None
+
+def _picker_ready(process, target, attempts=0):
     global _pick_window, _pick_count, _left_held
+    if _retired:
+        return
     if process.poll() is None:
         if attempts < 1000:
-            wx.CallLater(10, _picker_ready, process, attempts + 1)
+            wx.CallLater(10, _picker_ready, process, target, attempts + 1)
         return
     if process.returncode:
         wx.MessageBox("Cannot start Constrain Distance. Enable the KiCad API and return to the PCB canvas before trying again.", "Dimension Link", wx.OK | wx.ICON_WARNING)
         return
-    target = wx.Window.FindFocus()
     if not target:
         _launch("--cancel")
         return
+    target.SetFocus()
     # RunAction primes the native drawing tool at its OLD cursor position.
     # Reset that primed origin, retaining the drawing tool for the first real click.
     event = wx.KeyEvent(wx.EVT_CHAR_HOOK.typeId)
@@ -52,6 +84,7 @@ def _picker_ready(process, attempts=0):
     _pick_window = target
     _pick_count = 0
     _left_held = False
+    _report("ready", target)
 
 def _socket():
     base = Path("/tmp" if sys.platform == "darwin" else tempfile.gettempdir()) / "kicad"
@@ -82,15 +115,19 @@ class _Events(wx.EventFilter):
             # Own the button pair: KiCad's native cursor-click action uses its
             # snapped canvas position without depending on global button state.
             if event.LeftDown() or event.LeftDClick():
+                _pick_window.SetFocus()
                 _left_held = True
+                _report("down", event.GetEventObject())
                 return wx.EventFilter.Event_Processed
             if event.LeftUp() and _left_held:
+                _pick_window.SetFocus()
                 _left_held = False
                 click = wx.KeyEvent(wx.EVT_CHAR_HOOK.typeId)
                 click.SetKeyCode(wx.WXK_RETURN)
                 click.SetEventObject(_pick_window)
                 wx.PostEvent(_pick_window, click)
                 _pick_count += 1
+                _report("picked", event.GetEventObject())
                 if _pick_count == 2:
                     _pick_window = None
                 return wx.EventFilter.Event_Processed
@@ -99,6 +136,8 @@ class _Events(wx.EventFilter):
         return wx.EventFilter.Event_Skip
 
 def _launch(mode):
+    if _retired:
+        return
     board = pcbnew.GetBoard()
     if not board or not board.GetFileName() or not _exe.is_file():
         return
@@ -107,6 +146,8 @@ def _launch(mode):
 
 def _tick(event):
     global _last_notice, _ticks
+    if _retired:
+        return
     _ticks += 1
     if _ticks % 10 == 1:
         _launch("--watch")
@@ -129,9 +170,15 @@ class DimensionLink(pcbnew.ActionPlugin):
         self.dark_icon_file = str(_root / "icons" / "dimension-dark-24.png")
 
     def Run(self):
+        target = _canvas()
+        _report("starting", target)
+        if not target:
+            wx.MessageBox("Open the PCB canvas before starting Constrain Distance.", "Dimension Link", wx.OK | wx.ICON_WARNING)
+            return
+        target.SetFocus()
         process = _launch("--add")
         if process:
-            wx.CallLater(10, _picker_ready, process)
+            wx.CallLater(10, _picker_ready, process, target)
 
 DimensionLink().register()
 _events = _Events()
@@ -139,3 +186,4 @@ wx.EvtHandler.AddFilter(_events)
 _timer = wx.Timer(wx.GetApp())
 wx.GetApp().Bind(wx.EVT_TIMER, _tick, _timer)
 _timer.Start(1000)
+_report("loaded")
