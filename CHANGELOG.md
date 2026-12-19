@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.0 — 2026-12-18
+<!-- release: ee3bc032907fe4ab764712337e9af6815bbffd9f -->
+<!-- isc: ISC-P9, ISC-P10, ISC-P11, ISC-P12 -->
+
+Keep driving dimensions attached when linked footprints are placed, propagate connected distances, preserve 3D models, and retain native Undo/Redo. Store runtime outside cloud-managed Documents.
+
 ## 0.3.2 — 2026-12-18
 <!-- release: 2aae9685b63ae437e84e8a7401879a46bdadf383 -->
 <!-- isc: ISC-P7, ISC-P8 -->
