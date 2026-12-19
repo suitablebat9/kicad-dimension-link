@@ -189,4 +189,3 @@ These checks cover the earlier panel implementation, which was rejected as the d
 The live probes refuse any PCB except this repository's generated demo path. They do not edit existing personal boards. Full local reports are written under the git-ignored `evidence/` directory.
 
 Simulated DOM interaction tests establish event behavior, not browser appearance. API checks establish real board movement, not toolbar discoverability or native dimension-dialog integration. The plugin edits driving dimensions in a separate panel; it does not make KiCad's annotation dimensions editable drivers.
-
