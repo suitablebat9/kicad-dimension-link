@@ -2,7 +2,7 @@ import { test, expect } from "bun:test";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { captureAnchor, DirectEngine, planDirect, distanceValue, stateKey, type State, type Link } from "../src/direct";
+import { captureAnchor, DirectEngine, planDirect, distanceValue, stateKey, linkedMoveItems, type State, type Link } from "../src/direct";
 import { pack, unpack, moveFootprint } from "../src/ipc";
 
 const links:Link[]=[{id:"dimension",a:{owner:"A"},b:{owner:"B"}}];
@@ -44,6 +44,7 @@ class Mock {
   state:State;baseline:State; calls:{name:string,data:any}[]=[];pending:any[]=[];create=false;race=false;reject=false;
   constructor(s:State){this.state=structuredClone(s);this.baseline=structuredClone(s);}
   snapshot(){return structuredClone(this.state.board);}
+  selection(){return ["B"];}
   call(name:string,data:any={}) {
     this.calls.push({name,data});
     if(name==="ClearSelection"||name==="AddToSelection")return{status:1};
@@ -168,3 +169,32 @@ test("Undo comparison tolerates regenerated field text IDs while guarding conten
   changed.board.raw[0].data.referenceField.text.text.text="Different";changed.board.raw[0].any=pack("kiapi.board.types.FootprintInstance",changed.board.raw[0].data);expect(stateKey(changed)).not.toBe(key);
   const anchor=structuredClone(s);anchor.board.raw[0].data.id.value="different";anchor.board.raw[0].any=pack("kiapi.board.types.FootprintInstance",anchor.board.raw[0].data);expect(stateKey(anchor)).not.toBe(key);
 });
+test("live linked movement selects a whole component and dimensions without unrelated items",()=>{
+ const s=fixture();for(const [id,x]of [["C",160],["unrelated",200]] as const){const data=structuredClone(s.board.raw[1].data);data.id.value=id;data.position.xNm=x*1e6;s.board.raw.push({data,any:pack("kiapi.board.types.FootprintInstance",data)});s.board.points.push({id,ref:id,x,y:80,locked:false});}
+ s.dims.push({...structuredClone(s.dims[0]),id:{value:"second"}});const ls=[...links,{id:"second",a:{owner:"B"},b:{owner:"C"}}];
+ expect(new Set(linkedMoveItems(s,ls,["C"]))).toEqual(new Set(["A","B","C","dimension","second"]));
+ s.board.points[0].locked=true;expect(()=>linkedMoveItems(s,ls,["C"])).toThrow("locked");
+ expect(()=>linkedMoveItems(fixture(),[{id:"dimension",a:{fixed:[80,80]},b:{owner:"B"}}],["B"])).toThrow("fixed anchor");
+});
+test("already coherent native group movement retains its original Undo transaction",async()=>withEngine(async(engine,mock)=>{
+ relocate(mock,"A",85,80);relocate(mock,"B",125,80);mock.state.dims[0].aligned.start.xNm=85e6;mock.state.dims[0].aligned.end.xNm=125e6;
+ await engine.tick();expect(mock.calls.some(c=>c.name==="BeginCommit"||c.name==="RunAction")).toBe(false);
+ expect(engine.previous!.board.points[0].x).toBe(85);
+}));
+test("M expands the linked selection before ordinary native Move without an API commit",async()=>withEngine(async(engine,mock)=>{
+ engine.startLinkedMove();
+ const select=mock.calls.find(c=>c.name==="AddToSelection")!;
+ expect(new Set(select.data.items.map((i:any)=>i.value))).toEqual(new Set(["A","B","dimension"]));
+ expect(mock.calls.filter(c=>c.name==="RunAction").map(c=>c.data.action)).toEqual(["pcbnew.InteractiveMove.move"]);
+ expect(mock.calls.some(c=>c.name==="BeginCommit"||c.name==="UpdateItems")).toBe(false);
+ mock.calls=[];mock.state.board.points[0].locked=true;
+ expect(()=>engine.startLinkedMove()).toThrow("locked");
+ expect(mock.calls.some(c=>c.name==="ClearSelection"||c.name==="AddToSelection"||c.name==="RunAction")).toBe(false);
+}));
+test("starting a live move cannot consume an unsolved native Value edit as its baseline",async()=>withEngine(async(engine,mock)=>{
+ mock.state.dims[0].overrideText="45";
+ expect(()=>engine.startLinkedMove()).toThrow("solved distance");
+ expect(engine.previous!.dims[0].overrideText).toBe("40");
+ expect(mock.calls.some(c=>c.name==="ClearSelection"||c.name==="AddToSelection"||c.name==="RunAction")).toBe(false);
+ await engine.tick();expect(mock.state.board.points[1].x).toBe(125);
+}));

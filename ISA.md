@@ -1,6 +1,6 @@
 ---
-phase: complete
-progress: 12/12
+phase: climbing
+progress: 13/15
 ---
 
 # Standard KiCad driving dimensions
@@ -11,13 +11,13 @@ progress: 12/12
 Click two PCB points and edit their driving dimension directly inside standard KiCad.
 
 ### L2
-An installed plugin preserves linked footprint distances through native edits and placement moves.
+An installed plugin preserves linked footprint distances through native edits and live movement of unlocked connected sets.
 
 - Start point picking from the existing PCB Editor.
 
 - Select exactly two snapped points with the mouse.
 
-- Edit Value or place a moved footprint to propagate linked constraints.
+- Edit Value or move an unlocked connected set live with M.
 
 - Retain stable references, conflict refusal, persistence and native Undo.
 
@@ -33,6 +33,12 @@ The requested interaction is a plugin in standard KiCad: click two points and ed
 ## Features
 
 ### F3 — Standard editor plugin
+
+- [ ] ISC-P13: Selecting an unlocked linked footprint and pressing M moves its connected footprints and dimensions together throughout the native cursor preview, before placement. Probe: two separated in-progress mouse positions show all linked items moving, with unchanged separation; cancel restores baseline.
+
+- [x] ISC-P14: A component containing locked footprints or fixed anchors cannot start rigid linked movement. Evidence: linkedMoveItems and M dispatch regressions reject before selection changes or native Move. Pending unsolved Value edits retain their preceding baseline for normal solving.
+
+- [ ] ISC-P15: Placed native linked movement retains normal Undo/Redo without a second plugin move transaction. Probe: place native connected move, verify anchors, then one native Undo/Redo.
 
 - [x] ISC-P12: Installed runtime files remain outside cloud-managed Documents storage. Evidence: local Application Support payload, resolved discovery links, installer readback and successful standard-app fixture startup.
 
@@ -84,10 +90,19 @@ The requested interaction is a plugin in standard KiCad: click two points and ed
 | ISC-P10 | Native Move/place and Undo/Redo; chain/pad regression |
 | ISC-P11 | Conflicting move rollback; unrelated edit and Undo regression |
 | ISC-P12 | Installed paths and native startup readback |
+| ISC-P13 | Native M preview at two mouse positions; cancellation; component closure test |
+| ISC-P14 | Locked/fixed component rejection before interactive API call |
+| ISC-P15 | Native linked move placement, exact readback and Undo/Redo |
 
 Evidence and practical limits: [VERIFICATION.md](VERIFICATION.md). Automated checks: `bun test` and `bun run typecheck`. Native checks used only a generated four-hole board.
 
 ## Decisions
+
+- Current native evidence: connected-set cursor preview and Escape cancellation passed using keyboard cursor movement. Continuous mouse motion and placed-M Undo/Redo remain open while the explicitly approved OS permission is being enabled. No live-mouse completion claim or release has been made.
+
+- Source diagnosis after cancellation replay: KiCad10.0.5 EDIT_TOOL::Move pushes/reverts its local commit, but the API-supplied commit branch does neither. Linked movement therefore expands selection and invokes the ordinary native Move action, avoiding the API-owned commit path.
+
+- The requested interaction requires cursor-time movement. For unlocked connected components, M starts KiCad's native multi-item movement with connected footprints and their dimensions. This is rigid translation preserving every driving distance, not an IPC solve during the busy drag loop. Locked/fixed components are refused.
 
 - Native acceptance for this extension used Move Exactly, native Value editing, native Undo/Redo and locked-move refusal on a generated model-bearing board. Automated tests cover chain/pad propagation and normalized Undo identity. A separate free-mouse preview claim is not made.
 

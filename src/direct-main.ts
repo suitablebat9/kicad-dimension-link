@@ -19,7 +19,7 @@ if(!stat.isDirectory() || stat.isSymbolicLink() || stat.uid!==uid) throw Error("
 chmodSync(folder,0o700);
 const control=join(folder,createHash("sha256").update(apiSocket).digest("hex").slice(0,24)+".sock");
 const pidFile=control+".pid";
-type Request={mode:"add"|"watch"|"cancel";board?:string;hostPid?:number};
+type Request={mode:"add"|"watch"|"cancel"|"move-linked";board?:string;hostPid?:number};
 function send(request:Request):Promise<void> {
   return new Promise((resolve,reject)=>{
     const socket=createConnection(control);let result="";
@@ -32,7 +32,7 @@ function send(request:Request):Promise<void> {
 }
 
 if(!args.includes("--daemon")) {
-  const request:Request={mode:args.includes("--cancel")?"cancel":args.includes("--watch")?"watch":"add"};
+  const request:Request={mode:args.includes("--move-linked")?"move-linked":args.includes("--cancel")?"cancel":args.includes("--watch")?"watch":"add"};
   if(args.includes("--expected-board"))request.board=option("--expected-board");
   if(args.includes("--host-pid"))request.hostPid=Number(option("--host-pid"));
   try { await send(request); }
@@ -67,17 +67,19 @@ const server=createServer(socket=>{
     socket.pause();
     if(busy){socket.end(JSON.stringify({ok:false,error:"KiCad is processing another constraint; try again."}));return;}
     busy=true;
+    let request:Request|undefined;
     try {
-      const request=JSON.parse(buffer.trim()) as Request;
-      if(!["add","watch","cancel"].includes(request.mode))throw Error("Invalid plugin command.");
+      request=JSON.parse(buffer.trim()) as Request;
+      if(!["add","watch","cancel","move-linked"].includes(request.mode))throw Error("Invalid plugin command.");
       if(request.hostPid && Number.isSafeInteger(request.hostPid) && request.hostPid>0)hostPid=request.hostPid;
       const s=engine.read();
       if(request.board && boardPath(s.board)!==request.board)throw Error("KiCad API does not match this editor's board.");
       if(request.mode==="add")await engine.start();
+      else if(request.mode==="move-linked")engine.startLinkedMove();
       else if(request.mode==="cancel")engine.armed=undefined;
       else if(boardPath(s.board)!==engine.path)engine.adopt(s);
       socket.end(JSON.stringify({ok:true}));
-    } catch(e) {socket.end(JSON.stringify({ok:false,error:String((e as Error).message)}));}
+    } catch(e) {const message=String((e as Error).message);if(request?.mode==="move-linked")notice(message);socket.end(JSON.stringify({ok:false,error:message}));}
     finally{busy=false;}
   });
 });

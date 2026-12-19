@@ -49,7 +49,9 @@ Save As and moving/renaming a board do not migrate the sidecar automatically. A 
 
 - Whole-footprint translation only. Pad centres can be anchors, but individual pads are not moved within their footprint. Arbitrary graphics, edges and tracks are not movable targets.
 
-- Changing a driving Value or placing a moved linked footprint triggers solving. The moved footprint stays where you placed it, connected footprints adjust to preserve the driving distances, and dimension endpoints follow their footprint/pad anchors. A conflicting placement is rolled back. KiCad's native dragging preview remains unchanged; propagation happens after placement when its API becomes available. Copper is not rerouted.
+- Select a linked footprint, then press **M** to move its unlocked connected set and dimensions in KiCad's native cursor preview. The set translates rigidly, preserving its driving distances. Click to place or press Escape to cancel. Sets tied to locked footprints or fixed anchors cannot translate as a group. This shortcut requires a footprint selection; hover-only M and routing drag commands retain KiCad's ordinary behavior.
+
+- Native Value edits and individual placement commands still trigger the constraint solver after the editor becomes available. Copper is not rerouted.
 
 - Copper is not rerouted. Placement changes require routing review and DRC.
 

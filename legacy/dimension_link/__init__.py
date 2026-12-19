@@ -107,6 +107,14 @@ def _close(event):
 class _Events(wx.EventFilter):
     def FilterEvent(self, event):
         global _pick_window, _pick_count, _left_held
+        if isinstance(event, wx.KeyEvent) and event.GetEventType() == wx.EVT_CHAR_HOOK.typeId and event.GetKeyCode() == ord("M") and not event.HasAnyModifiers() and not _pick_window:
+            canvas = _canvas()
+            focus = wx.Window.FindFocus()
+            selected = list(pcbnew.GetCurrentSelection())
+            if canvas and focus and (focus == canvas or canvas.IsDescendant(focus)) and selected and all(isinstance(item, pcbnew.FOOTPRINT) for item in selected):
+                if not event.IsAutoRepeat():
+                    _launch("--move-linked")
+                return wx.EventFilter.Event_Processed
         if isinstance(event, wx.KeyEvent) and event.GetKeyCode() == wx.WXK_ESCAPE and event.GetId() != _prime_reset_id:
             _pick_window = None
             _left_held = False

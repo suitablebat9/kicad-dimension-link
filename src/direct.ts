@@ -58,6 +58,18 @@ export function captureAnchor(s: Snapshot, point: [number, number], allowFixed: 
   if (allowFixed) return { fixed: point };
   throw Error("The second point must snap to a footprint origin or pad centre.");
 }
+export function linkedMoveItems(s:State,links:Link[],selected:string[]) {
+  const owners=new Set(selected),active=links.filter(l=>s.dims.some(d=>d.id.value===l.id));
+  let added=true;
+  while(added){added=false;for(const l of active)if((l.a.owner&&owners.has(l.a.owner))||(l.b.owner&&owners.has(l.b.owner)))for(const a of [l.a,l.b])if(a.owner&&!owners.has(a.owner)){owners.add(a.owner);added=true;}}
+  const linked=active.filter(l=>(l.a.owner&&owners.has(l.a.owner))||(l.b.owner&&owners.has(l.b.owner)));
+  for(const l of linked)for(const a of [l.a,l.b]){
+    resolveAnchor(s.board,a);
+    if(!a.owner)throw Error("This connected set has a fixed anchor and cannot move as a group.");
+  }
+  for(const id of owners){const p=s.board.points.find(p=>p.id===id);if(!p)throw Error("Select footprints to move their connected set.");if(p.locked)throw Error("This connected set contains a locked footprint and cannot move as a group.");}
+  return [...owners,...linked.map(l=>l.id)];
+}
 export function planDirect(s: State, links: Link[], movedOwners: string[] = []) {
   const points: Point[] = s.board.points.map(p => ({...p})), constraints: Constraint[] = [];
   for(const id of movedOwners) {
@@ -168,6 +180,19 @@ export class DirectEngine {
     this.armed={state:s,ids:new Set(s.dims.map(d=>d.id.value))};
     if(this.ipc.call("RunAction",{action:"pcbnew.InteractiveDrawing.radialDimension"}).status!==1) throw Error("The stock two-point dimension tool is unavailable.");
   }
+  startLinkedMove() {
+    const s=this.read();
+    if(boardPath(s.board)!==this.path||!this.previous)this.adopt(s);
+    const selected=this.ipc.selection(s.board.header);
+    if(!selected.length)throw Error("Select a footprint, then press M to move its connected set.");
+    const items=linkedMoveItems(s,this.links,selected);
+    this.verify(s);
+    this.ipc.call("ClearSelection",{header:s.board.header});
+    this.ipc.call("AddToSelection",{header:s.board.header,items:items.map(value=>({value}))});
+    // Use the ordinary Move action: its local native commit owns both cancel
+    // and placement. InteractiveMoveItems uses a client-owned API commit.
+    if(this.ipc.call("RunAction",{action:"pcbnew.InteractiveMove.move"}).status!==1)throw Error("Native connected Move is unavailable.");
+  }
   async tick() {
     const s=this.read();
     if(boardPath(s.board)!==this.path || !this.previous) { this.adopt(s); return; }
@@ -210,6 +235,9 @@ export class DirectEngine {
         if(Math.hypot(old[0]-now[0],old[1]-now[1])>0.0000005)moved.add(a.owner);
       }
       if(!moved.size){this.adopt(s);return;}
+      // Native multi-item moves already preserve the complete component and
+      // its dimension endpoints. Retain their native commit and Undo entry.
+      try{this.verify(s);return;}catch{}
       if(JSON.stringify(s.dims)!==JSON.stringify(before.dims) || s.board.raw.length!==before.board.raw.length || s.board.raw.some((r:any)=>!before.board.raw.some((p:any)=>p.data.id.value===r.data.id.value))) {
         this.adopt(s);throw Error("Other items changed with the footprint move; constraints were not applied.");
       }
