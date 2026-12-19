@@ -53,4 +53,15 @@ console.log(
     dest +
     "\nEnable Preferences → Plugins → Enable KiCad API in the running app. Restart the entire KiCad application if necessary, including its project manager.",
 );
+const legacyParent=join(homedir(),"Documents/KiCad/10.0/scripting/plugins");
+mkdirSync(legacyParent,{recursive:true});
+const adapter=join(legacyParent,"dimension_link");
+if(existsSync(adapter)) {
+  const file=join(adapter,"__init__.py");
+  if(!existsSync(file) || !readFileSync(file,"utf8").includes("class DimensionLink(pcbnew.ActionPlugin)"))throw Error("Foreign legacy plugin at destination; refusing to replace.");
+  const backups=resolve(parent,"../plugin-backups");mkdirSync(backups,{recursive:true});
+  renameSync(adapter,join(backups,"dimension-link-adapter-"+Date.now()));
+}
+cpSync(join(src,"legacy/dimension_link"),adapter,{recursive:true,errorOnExist:true});
+console.log("Stock KiCad toolbar/startup adapter installed. Restart the PCB Editor to load it.");
 console.log(JSON.stringify(checkInstallation(), null, 2));

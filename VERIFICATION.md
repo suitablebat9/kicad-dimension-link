@@ -1,53 +1,32 @@
-# Verification — December 18, 2026
+# Verification — standard KiCad plugin
 
-## Native editor build
+Tested December 18, 2026, against the existing **unmodified KiCad 10.0.5** installation on macOS Apple Silicon. All board mutations used a generated four-hole PCB.
 
-The accepted interaction is the native two-point tool. Native generated-board acceptance passed. The final arm64 app is from [build 50412800205](https://github.com/suitablebat9/kicad-dimension-link/actions/runs/50412800205), source commit `2b22124`.
-
-| Outcome | Evidence | Status |
+| Outcome | Observed evidence | Result |
 | --- | --- | --- |
-| Separate application | Successful arm64 build, deep strict signature check, unique editor identity and isolated native launch | Passed |
-| Native two-point picker | Actual editor measured 40 mm; entering 45 moved the dependent mounting hole by 5 mm and immediately rendered the dimension with its drawing layer initially disabled | Passed |
-| Native driving edit | Properties changed 45 to 50 mm; the field matched the selected value after undo instead of restoring the preceding dialog input | Passed |
-| Native edit undo/redo | Undo restored 45 mm and the original endpoint; redo restored 50 mm | Passed |
-| Creation undo/redo | Undo removed dimension and restored the hole; redo restored both the 45 mm dimension and placement | Passed |
-| Save/reopen references | Normal save at 45 mm, quit/reopen, subsequent native driving edit to 50 mm and save; saved-board probes retained geometry, anchor UUIDs and ASSEMBLY=DEMO | Passed |
-| Ordinary dimensions | Enabled text override, no driving field; saved REFERENCE annotation with unchanged footprint positions | Passed |
-| Locked/conflicting geometry | Native editor refused 50 to 60 mm with both anchors locked; saved-board probe confirmed unchanged geometry; standalone kernel conflict checks pass | Passed |
-| Automated checks | 32 Bun tests / 276 assertions, TypeScript checking and standalone C++ kernel | Passed |
+| Installed standard-app action | Standard PCB Editor → Tools → External Plugins lists Constrain Distance; invoking that actual menu action starts the picker | Pass |
+| Exactly two points | Two native cursor-click actions at H3=(80,110), H4=(120,110) open stock Dimension Properties with Value=40; no third placement click | Pass |
+| Direct native edit | Change Value 40→45 and OK; API readback gives H3 x=80, H4 x=125, aligned dimension=45; no temporary radial remains | Pass |
+| Save/reopen relationships | Save at 45, quit/reopen in stock editor; automatic installed worker loads the UUID sidecar; native 45→50 edit gives H1 x=80 and H2 x=130 | Pass |
+| Native Undo/Redo | With installed worker active, one Undo restores H4 x=120 and dimension=40; one Redo restores H4 x=125 and dimension=45 | Pass |
+| Creation Undo | Undo creation removes its aligned dimension and leaves no temporary radial | Pass |
+| Locked conflict | Lock both generated H3/H4; native 45→60 edit shows a native conflict warning, restores Value=45, retains H3 x=80 / H4 x=125; locks subsequently restored | Pass |
+| Transaction and model behavior | Automated tests cover pad offsets, invalid values, lock conflicts, missing references, rollback, persistence, Undo race refusal and retired creation branches | Pass |
+| Closed control client | Native replay exposed an EPIPE crash; socket errors are now handled, and installed creation/edit/Undo/Redo replay passes without that crash | Pass |
+| Escape isolation | Cancel plugin, draw an ordinary native radial with two picks; readback contains two driving aligned dimensions plus one unlinked radial, with no geometry movement or intercepted Properties dialog; test radial subsequently undone | Pass |
+| E shortcut on final build | Actual E opens stock Properties; Value45→46 moves H4 x=125→126; native Undo restores45 and the demo is saved | Pass |
+| Normal shutdown | Native Cmd-Q closes stock editor and its worker; process readback contains neither PID | Pass |
+| Automated suite | 39 tests, 312 assertions; TypeScript checking passes | Pass |
+| Stock editor code | Signed PCB editor executable code and _pcbnew.kiface validate; installer writes only user plugin directories | Pass |
 
-Native controls exercised only generated demo boards. Coordinate-click automation is unavailable; KiCad's keyboard cursor controls and native click action exercised the actual canvas picker. No existing personal board was edited.
+KiCad's **keyboard cursor controls and Return (native cursor click)** exercised the actual PCB canvas picker. Coordinate mouse automation is unavailable, so this does not claim a separately automated mouse-coordinate test. Menu and dialog interactions used native accessibility controls. Native screenshot capture returned a blank image; visual appearance is not claimed from that capture.
 
-`bun scripts/test-native.ts` compiles and runs the C++ geometry checks. `scripts/verify-native-board.ts` checks saved acceptance-board geometry, enabled drawing layer, owner/pad references and retained project text variables. A compiled application archive has no supported artifact kind in the proof tool; that artifact is UNPROOFED by that tool, separate from the functional checks above.
+The first point can be a fixed grid point or a footprint/pad anchor; the second must be a footprint/pad anchor. Live checks cover mounting-hole footprint origins; pad offsets and missing-pad behavior have automated coverage.
 
-App archive SHA-256: `60c9216ce41d6a12ef5b926d50868fb83016cc376a759a963870ba00f2698cd9`.
+The full application resource-seal check is **not a pass**: it reports local footprint/symbol library changes, and strict standalone sub-app verification reports the shared Frameworks symlink. No library files or app signatures were repaired or replaced for this plugin. Code-only verification of the standard editor executable and full verification of its PCB engine module pass.
 
-These checks cover translation-based distance constraints, not automatic routing or continuous enforcement while dragging. Stock KiCad 10.0.5 can read these boards but can discard their driving references when saving; use the Dimension Link build for constrained boards.
+Compiled app/worker archives have no supported artifact kind in the available proof checker: the archive is **UNPROOFED by that checker**, separate from the native functional evidence above.
 
-## Historical browser prototype
+## Historical implementations
 
-These checks cover the earlier panel implementation, which was rejected as the desired interaction. They do not establish native editor acceptance.
-
-| Check                       | Evidence                                                                                                     | Result                      |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------ | --------------------------- |
-| Automated behavior          | `bun test`: 31 tests, 273 assertions                                                                         | Pass                        |
-| Type checking               | `bun run typecheck`                                                                                          | Pass                        |
-| Dependency advisories       | `bun audit`                                                                                                  | No vulnerabilities reported |
-| Plugin metadata             | Official KiCad IPC plugin JSON schema                                                                        | Pass                        |
-| Native executable           | Compiled on macOS Apple Silicon; installed executable starts its local panel server                          | Pass                        |
-| Demo PCB parsing            | KiCad 10.0.5 CLI SVG export                                                                                  | Pass                        |
-| Driving dimension           | Live KiCad 10.0.5: H1 → H2 spacing changes from 40 to 45 mm; H1 stays fixed                                  | Pass                        |
-| Child geometry              | Live readback matches all decoded fields of the translated mounting-hole footprint, including pad and circle | Pass                        |
-| Persistence                 | Fresh service session reloads saved constraint UUIDs                                                         | Pass                        |
-| Panel Undo                  | Live readback matches the original complete footprint state                                                  | Pass                        |
-| Native Undo                 | One `common.Interactive.undo` action restores the original complete footprint state                          | Pass                        |
-| Selection import            | Live selection API returns the selected demo UUIDs                                                           | Pass                        |
-| Conflict refusal            | Inconsistent dimensions are refused before a transaction                                                     | Pass                        |
-| Installed panel API         | Actual installed binary, authenticated HTTP preview/apply/undo against the real demo board                   | Pass                        |
-| Cross-origin mutation       | Actual installed binary returns HTTP 403                                                                     | Pass                        |
-| Rendered browser appearance | Sanctioned browser verifier has no connected test context                                                    | Not verified                |
-| Toolbar clicking            | Native UI verifier is unavailable                                                                            | Not verified                |
-
-The live probes refuse any PCB except this repository's generated demo path. They do not edit existing personal boards. Full local reports are written under the git-ignored `evidence/` directory.
-
-Simulated DOM interaction tests establish event behavior, not browser appearance. API checks establish real board movement, not toolbar discoverability or native dimension-dialog integration. The plugin edits driving dimensions in a separate panel; it does not make KiCad's annotation dimensions editable drivers.
+The custom KiCad app and browser panel are rejected delivery paths, retained only for history. Their checks in [docs/historical.md](docs/historical.md) do not establish standard-plugin acceptance.

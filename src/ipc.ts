@@ -19,6 +19,7 @@ root
       "common/commands/base_commands.proto",
       "common/commands/editor_commands.proto",
       "board/board_types.proto",
+      "board/board_commands.proto",
     ].map((p) => join(protoDir, p)),
   )
   .resolveAll();

@@ -1,10 +1,10 @@
 {
   "name": "kicad-dimension-link",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "scripts": {
-    "start": "bun src/server.ts",
+    "start": "bun src/direct-main.ts",
     "test": "bun test",
     "build": "bun scripts/build.ts",
     "install-plugin": "bun scripts/install.ts",

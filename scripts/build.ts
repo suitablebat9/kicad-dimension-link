@@ -8,7 +8,7 @@ const p = Bun.spawn(
     process.execPath,
     "build",
     "--compile",
-    resolve(root, "src/server.ts"),
+    resolve(root, "src/direct-main.ts"),
     "--outfile",
     resolve(dist, "dimension-link"),
   ],
@@ -18,6 +18,8 @@ if ((await p.exited) !== 0) throw Error("Compilation failed.");
 chmodSync(resolve(dist, "dimension-link"), 0o755);
 for (const file of [
   "proto",
+  "legacy",
+  "docs",
   "icons",
   "plugin.json",
   "README.md",

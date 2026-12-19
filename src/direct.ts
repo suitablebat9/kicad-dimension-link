@@ -1,0 +1,204 @@
+import { existsSync, readFileSync, writeFileSync, renameSync, lstatSync } from "node:fs";
+import { IPC, pack, unpack, moveFootprint } from "./ipc";
+import { boardPath, fingerprint, type Snapshot } from "./service";
+import { solve, type Point, type Constraint } from "./solver";
+
+export type Anchor = { owner?: string; feature?: string; fixed?: [number, number] };
+export type Link = { id: string; a: Anchor; b: Anchor };
+export type State = { board: Snapshot; dims: any[] };
+const xy = (p: any): [number, number] => [(p?.xNm || 0) / 1e6, (p?.yNm || 0) / 1e6];
+const vector = (p: number[]) => ({ xNm: Math.round(p[0] * 1e6), yNm: Math.round(p[1] * 1e6) });
+export const stateKey = (s: State) => JSON.stringify([fingerprint(s.board), s.dims.slice().sort((a,b)=>a.id.value.localeCompare(b.id.value))]);
+export function distanceValue(d: any): number {
+  const text = d.overrideTextEnabled ? d.overrideText : "";
+  if (!/^\s*(?:\d+(?:\.\d*)?|\.\d+)\s*(?:mm)?\s*$/i.test(text)) throw Error("Enter a positive distance in millimetres in Value; keep Override value checked.");
+  const n = Number(text.trim().replace(/mm$/i, "").trim());
+  if (!Number.isFinite(n) || n <= 0 || n > 2000) throw Error("Distance must be greater than zero and at most 2000 mm.");
+  return n;
+}
+export function resolveAnchor(s: Snapshot, a: Anchor): [number, number] {
+  if (!a.owner) {
+    if (!a.fixed || !a.fixed.every(Number.isFinite)) throw Error("Invalid fixed anchor.");
+    return a.fixed;
+  }
+  const fp = s.raw.find((r: any) => r.data.id.value === a.owner)?.data;
+  if (!fp) throw Error("A constrained footprint is missing.");
+  if (!a.feature) return xy(fp.position);
+  const item = (fp.definition?.items || []).map(unpack).find((p: any) => p.id?.value === a.feature);
+  if (!item) throw Error("A constrained pad is missing.");
+  return xy(item.position);
+}
+export function captureAnchor(s: Snapshot, point: [number, number], allowFixed: boolean): Anchor {
+  let best: Anchor | undefined, error = 0.05;
+  for (const fp of s.raw) {
+    const candidates = [{ a: { owner: fp.data.id.value } as Anchor, p: xy(fp.data.position) },
+      ...(fp.data.definition?.items || []).filter((p: any) => p.type_url.endsWith(".Pad")).map((p: any) => {
+        const pad = unpack(p); return { a: { owner: fp.data.id.value, feature: pad.id.value }, p: xy(pad.position) };
+      })];
+    for (const c of candidates) {
+      const delta = Math.hypot(point[0]-c.p[0], point[1]-c.p[1]);
+      if (delta < error) { error = delta; best = c.a; }
+    }
+  }
+  if (best) return best;
+  if (allowFixed) return { fixed: point };
+  throw Error("The second point must snap to a footprint origin or pad centre.");
+}
+export function planDirect(s: State, links: Link[]) {
+  const points: Point[] = s.board.points.map(p => ({...p})), constraints: Constraint[] = [];
+  const active = links.filter(l => s.dims.some(d => d.id.value === l.id));
+  const anchorNode = (a: Anchor, id: string) => {
+    const p = resolveAnchor(s.board, a);
+    if (a.owner && !a.feature) return a.owner;
+    points.push({ id, ref: "anchor", x:p[0], y:p[1], locked: !a.owner });
+    if (a.owner) {
+      const owner = s.board.points.find(p => p.id === a.owner)!;
+      constraints.push({ id:id+"x", kind:"dx", items:[a.owner,id], value:p[0]-owner.x }, { id:id+"y", kind:"dy", items:[a.owner,id], value:p[1]-owner.y });
+    }
+    return id;
+  };
+  for (const link of active) {
+    if (link.a.owner && link.a.owner === link.b.owner) throw Error("Both points belong to the same rigid footprint.");
+    const d = s.dims.find(d => d.id.value === link.id);
+    if (!d.aligned) throw Error("Driving dimension type changed; no geometry was moved.");
+    const a = anchorNode(link.a,link.id+"a"), b = anchorNode(link.b,link.id+"b");
+    constraints.push({ id:link.id, kind:"distance", items:[a,b], value:distanceValue(d) });
+  }
+  const solved = solve(points, constraints), targets = new Map(solved.points.map(p => [p.id,p]));
+  const items = solved.moves.filter(m => s.board.points.some(p => p.id === m.id)).map(m => moveFootprint(s.board.raw.find((r:any)=>r.data.id.value===m.id)!.any, Math.round((m.to[0]-m.from[0])*1e6), Math.round((m.to[1]-m.from[1])*1e6)));
+  const endpoint = (a: Anchor) => {
+    const p = resolveAnchor(s.board,a);
+    if (!a.owner) return p;
+    const before = s.board.points.find(p=>p.id===a.owner)!, after = targets.get(a.owner)!;
+    return [p[0]+after.x-before.x,p[1]+after.y-before.y];
+  };
+  for (const l of active) {
+    const d = structuredClone(s.dims.find(d=>d.id.value===l.id));
+    d.aligned.start = vector(endpoint(l.a)); d.aligned.end = vector(endpoint(l.b));
+    items.push(pack("kiapi.board.types.Dimension", d));
+  }
+  return items;
+}
+
+export class DirectEngine {
+  previous?: State;
+  armed?: { state: State; ids: Set<string> };
+  links: Link[] = [];
+  path = "";
+  known = new Set<string>();
+  constructor(public ipc: IPC, public notice: (message:string)=>void = console.error, public testBoard?: string) {}
+  read(): State {
+    const board = this.ipc.snapshot();
+    const path = boardPath(board);
+    if (this.testBoard && path !== this.testBoard) throw Error("Test process refuses a different board.");
+    const r = this.ipc.call("GetItems", { header:board.header, types:[15] });
+    if (r.status !== 1) throw Error("Cannot read native dimensions.");
+    return { board, dims:(r.items || []).map(unpack) };
+  }
+  adopt(s: State) {
+    const path = boardPath(s.board);
+    if (path !== this.path) {
+      this.path = path; this.links = []; this.armed = undefined; this.known.clear();
+      const file = this.sidecar();
+      if (existsSync(file)) {
+        if (lstatSync(file).isSymbolicLink()) throw Error("Constraint sidecar cannot be a symbolic link.");
+        const data = JSON.parse(readFileSync(file,"utf8"));
+        if (data.version!==2 || data.board!==path || !Array.isArray(data.links) || data.links.length>35) throw Error("Invalid constraint sidecar.");
+        this.links=data.links;
+      }
+    }
+    this.previous = s; this.known.add(stateKey(s));
+    if(this.known.size>256)this.known.delete(this.known.values().next().value!);
+  }
+  sidecar() { return this.path+".dimension-link-direct.json"; }
+  save() {
+    if (existsSync(this.sidecar()) && lstatSync(this.sidecar()).isSymbolicLink()) throw Error("Constraint sidecar cannot be a symbolic link.");
+    const temp=this.sidecar()+"."+crypto.randomUUID()+".tmp";
+    writeFileSync(temp,JSON.stringify({version:2,board:this.path,links:this.links},null,2),{mode:0o600});
+    renameSync(temp,this.sidecar());
+  }
+  transaction(s: State, items: any[], create=false) {
+    const id=this.ipc.call("BeginCommit",{header:s.board.header}).id;
+    if (!id?.value) throw Error("Native undo transaction unavailable.");
+    try {
+      const r=this.ipc.call(create?"CreateItems":"UpdateItems",{header:s.board.header,items});
+      const results=create?r.createdItems:r.updatedItems;
+      if(r.status!==1 || results?.length!==items.length || results.some((i:any)=>i.status?.code!==1)) throw Error("KiCad rejected a dimension or footprint update.");
+      this.ipc.call("EndCommit",{id,action:1,header:s.board.header,message:create?"Dimension Link: create driving distance":"Dimension Link: edit driving distance"});
+    } catch(e) { this.ipc.call("EndCommit",{id,action:2,header:s.board.header}); throw e; }
+  }
+  async undoTo(expected: State) {
+    if(this.ipc.call("RunAction",{action:"common.Interactive.undo"}).status!==1) throw Error("Cannot merge the native edit into one undo step.");
+    for(let i=0;i<15;i++) {
+      await Bun.sleep(20);
+      try { if(stateKey(this.read())===stateKey(expected)) return; }
+      catch(e) { if(!String(e).includes("busy"))break; }
+    }
+    this.ipc.call("RunAction",{action:"common.Interactive.redo"});
+    throw Error("Another board edit intervened; restored Undo and refused the constraint update.");
+  }
+  async start() {
+    const s=this.read(); this.adopt(s);
+    const enabled=this.ipc.call("kiapi.board.commands.GetBoardEnabledLayers",{board:s.board.document});
+    if(!enabled.layers.includes(43)) {
+      const next=this.ipc.call("kiapi.board.commands.SetBoardEnabledLayers",{board:s.board.document,copperLayerCount:enabled.copperLayerCount,layers:[...enabled.layers,43]});
+      if(next.copperLayerCount!==enabled.copperLayerCount || !enabled.layers.every((l:number)=>next.layers.includes(l))) throw Error("Layer readback mismatch; stopped.");
+    }
+    const visible=this.ipc.call("kiapi.board.commands.GetVisibleLayers",{board:s.board.document}).layers;
+    this.ipc.call("kiapi.board.commands.SetVisibleLayers",{board:s.board.document,layers:[...new Set([...visible,43])]});
+    this.armed={state:s,ids:new Set(s.dims.map(d=>d.id.value))};
+    if(this.ipc.call("RunAction",{action:"pcbnew.InteractiveDrawing.radialDimension"}).status!==1) throw Error("The stock two-point dimension tool is unavailable.");
+  }
+  async tick() {
+    const s=this.read();
+    if(boardPath(s.board)!==this.path || !this.previous) { this.adopt(s); return; }
+    if(this.armed) {
+      const newDims=s.dims.filter(d=>!this.armed!.ids.has(d.id.value));
+      if(!newDims.length) return;
+      if(newDims.length!==1 || !newDims[0].radial || fingerprint(s.board)!==fingerprint(this.armed.state.board)) throw Error("Board changed while picking; no constraint was created.");
+      const old=newDims[0], before=this.armed.state; this.armed=undefined;
+      const a=captureAnchor(s.board,xy(old.radial.center),true), b=captureAnchor(s.board,xy(old.radial.radiusPoint),false);
+      if(a.owner && a.owner===b.owner) throw Error("Pick points on different footprints.");
+      const value=Math.hypot(...xy(old.radial.center).map((n,i)=>n-xy(old.radial.radiusPoint)[i]) as [number,number]);
+      const retained=this.links.filter(l=>before.dims.some(d=>d.id.value===l.id));
+      if(value<=0 || value>2000 || retained.length>=35) throw Error("Use distinct points within 2000 mm and at most 35 driving dimensions.");
+      const d={...old,id:{value:crypto.randomUUID()},radial:undefined,aligned:{start:old.radial.center,end:old.radial.radiusPoint,height:{valueNm:5000000},extensionHeight:{valueNm:600000}},layer:43,prefix:"",overrideTextEnabled:true,overrideText:String(value),unit:4};
+      this.ipc.call("RunAction",{action:"common.Interactive.cancel"});
+      this.ipc.call("ClearSelection",{header:s.board.header});
+      await this.undoTo(before);
+      // Creating a new native undo branch invalidates the old redo branch.
+      this.links=[...retained,{id:d.id.value,a,b}]; this.save();
+      this.transaction(before,[pack("kiapi.board.types.Dimension",d)],true);
+      const after=this.read();
+      if(!after.dims.some(q=>q.id.value===d.id.value) || after.dims.some(q=>q.id.value===old.id.value)) throw Error("Created dimension did not match readback.");
+      this.adopt(after);
+      this.ipc.call("AddToSelection",{header:s.board.header,items:[d.id]});
+      this.ipc.call("RunAction",{action:"pcbnew.InteractiveEdit.properties"});
+      return;
+    }
+    const key=stateKey(s);
+    if(this.known.has(key)) { this.previous=s; return; }
+    const changed=this.links.filter(l=> {
+      const a=this.previous!.dims.find(d=>d.id.value===l.id), b=s.dims.find(d=>d.id.value===l.id);
+      return a && b && (a.overrideText!==b.overrideText || a.overrideTextEnabled!==b.overrideTextEnabled);
+    });
+    if(!changed.length) { this.adopt(s); return; }
+    const before=this.previous!;
+    const unchangedDims=s.dims.filter(d=>!changed.some(l=>l.id===d.id.value));
+    if(fingerprint(s.board)!==fingerprint(before.board) || JSON.stringify(unchangedDims)!==JSON.stringify(before.dims.filter(d=>!changed.some(l=>l.id===d.id.value)))) {
+      this.adopt(s); throw Error("Other geometry changed with the value; no driving movement was applied.");
+    }
+    let items: any[];
+    try { items=planDirect(s,this.links); }
+    catch(e) { await this.undoTo(before); this.adopt(this.read()); throw e; }
+    await this.undoTo(before);
+    this.transaction(before,items);
+    const after=this.read();
+    for(const link of this.links) {
+      const d=after.dims.find(d=>d.id.value===link.id); if(!d) continue;
+      const a=resolveAnchor(after.board,link.a),b=resolveAnchor(after.board,link.b);
+      if(Math.abs(Math.hypot(a[0]-b[0],a[1]-b[1])-distanceValue(d))>0.000002) throw Error("Readback differs from the solved distance; use native Undo.");
+    }
+    this.adopt(after); this.save();
+  }
+}

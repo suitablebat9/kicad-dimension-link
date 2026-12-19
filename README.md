@@ -1,51 +1,25 @@
-# Dimension Link for KiCad
+# Dimension Link for standard KiCad
 
-**Native two-point version:** **tool → two PCB canvas picks → native driving value**. The separate KiCad build has passed its generated-board native acceptance checks on macOS Apple Silicon. See [native/README.md](native/README.md) and [verification](VERIFICATION.md). The browser-based prototype below is historical.
+Pick **two points on your PCB**, then edit the distance in **KiCad's own Dimension Properties**. The plugin translates linked footprints when the value changes, with native Undo/Redo.
 
-## Native two-point tool
+The installed version runs in **unmodified KiCad 10.0.5** on macOS Apple Silicon. It uses a small in-process toolbar/startup adapter and a local TypeScript worker. No browser page or alternate KiCad application is part of this workflow.
 
-The native version is a separate **KiCad Dimension Link** macOS app, built from KiCad 10.0.5 with an integrated constraint tool.
+## Use
 
-1. Open the PCB in the **Dimension Link PCB Editor**.
-2. Click **Constrain Distance** beside Save, or choose **Place → Draw Dimensions → Constrain Distance**.
-3. Pick two snapped PCB points and enter the distance in millimetres.
-4. Hover the resulting dimension and press **E**. Change **Driving distance** to move the referenced geometry.
+1. Open a saved PCB in the standard PCB Editor.
+2. Choose **Tools → External Plugins → Constrain Distance**, or its dimension-arrow toolbar button.
+3. Pick the first footprint origin or pad centre, then the second. A grid point may also be the fixed first anchor. Wait for the native picking tool to activate before picking.
+4. The standard **Dimension Properties** dialog opens automatically after the second point. Change **Value** to a positive distance in millimetres and leave **Override value** checked.
+5. Click **OK**. The linked footprint placement and dimension update together.
+6. Later, hover/select that dimension and press **E** to change its Value again.
 
-This path uses native KiCad dialogs and undo. It does not need the browser panel or KiCad API server. Supported anchors are footprint origins, pad centres and graphic points; movements translate whole objects. Copper is not rerouted, and points on the same rigid object are refused.
+Press **Escape** to cancel picking; an ordinary dimension drawn afterwards remains an annotation.
 
-Native checks cover immediate dimension visibility, creation and edit undo/redo, locked-anchor refusal, ordinary dimensions and editor save/reopen. Save constrained boards with **Dimension Link**: stock KiCad 10.0.5 can discard custom driving references when saving. Constraints update when a driving value changes; ordinary dragging does not continuously enforce them.
+An otherwise floating constraint group grounds its first reference. Native footprint locks remain fixed. Points on the same rigid footprint are refused. The solver preserves a nearby bearing where free; this is a distance constraint, not a separate horizontal/vertical constraint.
 
-## Historical browser prototype
+## Build and install
 
-Everything below describes the earlier prototype, not the native two-point tool.
-
-**Experimental** parametric footprint placement for KiCad 10. Change a driving dimension, preview the new layout, and apply the movement in the PCB Editor.
-
-This is a separate local constraint panel launched from a KiCad plugin action. It is not an extension of KiCad's native dimension-property dialog and does not enforce constraints during ordinary canvas dragging.
-
-## Features
-
-- Signed horizontal and vertical dimensions, and center-to-center distances.
-- Fixed anchors, native footprint locks, same-X/same-Y alignment, and equal spacing for three or more footprints.
-- Constraint chains: changing one dimension moves connected footprints.
-- Placement preview, conflict detection, and stale-preview protection.
-- Constraint sidecar files keyed by footprint UUID.
-- One native undo transaction per Apply; panel Undo restores the latest Apply's geometry and constraint definitions together.
-
-## Current status
-
-The solver, persistence, IPC decoding, transaction orchestration and simulated panel interaction have automated coverage. Live KiCad 10.0.5 API checks verify the 40 → 45 mm move, complete translated footprint geometry, saved constraints, panel Undo, native Undo, selection import, and conflict refusal. The supplied demo board also parses and exports with KiCad 10.0.5. **Plugin toolbar launch and visual browser acceptance remain unverified.** Use a copy of your board while this version is experimental.
-
-## Requirements
-
-- macOS Apple Silicon and KiCad 10 for the supplied compiled build.
-- Bun 1.4 or later to build from source.
-- KiCad's API enabled in **Preferences → Plugins → Enable KiCad API**.
-- A saved board open in the PCB Editor. Use exactly one open PCB per KiCad instance.
-
-The plugin uses KiCad's bundled `libnng.1.11.0.dylib`. If your KiCad build uses another NNG library location, set `DIMENSION_LINK_NNG` to its full path before launching the plugin.
-
-## Build and install on macOS
+Requirements: standard macOS Apple Silicon KiCad 10.0.5, its Python action-plugin support, a saved board, and **Preferences → Plugins → Enable KiCad API** enabled. Other operating systems and KiCad releases have not been verified.
 
 ```sh
 bun install --frozen-lockfile
@@ -55,79 +29,44 @@ bun run build
 bun run install-plugin
 ```
 
-The installer copies the executable and resources to `~/Documents/KiCad/10.0/plugins/org.dimensionlink.kicad`. It refuses to overwrite an existing installation unless you run `bun run install-plugin --update`, which retains a backup. Enable **Preferences → Plugins → Enable KiCad API** in the running KiCad app. If a restart is needed, quit the **entire KiCad application**, including its project manager; reopening only a PCB window can leave old settings active. The **Dimension Link** action is registered for the plugin toolbar/preferences; actual toolbar discovery remains unverified in this preview.
+Restart the PCB Editor after installation. Updating uses `bun run install-plugin --update` and retains backups.
 
-Run `bun scripts/check-install.ts` to distinguish installed files from a responding live API. A saved settings file alone does not prove API activation, and neither check proves toolbar visibility.
+The installer places the worker/resources in `~/Documents/KiCad/10.0/plugins/org.dimensionlink.kicad` and the toolbar/startup adapter in `~/Documents/KiCad/10.0/scripting/plugins/dimension_link`. It does not modify the KiCad application bundle. The compiled worker needs no separate Bun installation.
 
-The generated folder `dist/dimension-link` is also a portable plugin folder: copy the whole folder, including `plugin.json` and `proto`, into your KiCad 10 plugins directory. No Bun installation is needed to run the compiled executable. This is an IPC executable plugin, not a Plugin and Content Manager package.
+The `dist/dimension-link` folder is a build payload, not a Plugin and Content Manager package. Both the worker and the action-plugin adapter must be installed. The supplied installer handles both.
 
-For source development, launch from a terminal while a PCB is open:
+## Persistence and Undo
 
-```sh
-bun start
-```
+Save the PCB normally in KiCad. Keep its sibling `<board>.kicad_pcb.dimension-link-direct.json` file: it stores stable footprint/pad/dimension UUID relationships. The adapter automatically resumes the worker when that board opens.
 
-When launched by KiCad, the action inherits the exact API socket and session token. Terminal launch uses `/tmp/kicad/api.sock` on macOS; with multiple KiCad instances, launch from KiCad instead.
+One native **Undo** restores a driving edit's dimension and geometry together. Creation is also undoable. The worker recognizes previously observed Undo/Redo states and does not reapply them.
 
-## First dimension
+Save As and moving/renaming a board do not migrate the sidecar automatically. A mismatched board path or missing referenced object is refused.
 
-The toolbar button is a teal dimension arrow above two circles. If updating an already-running KiCad, use **Tools → External Plugins → Refresh Plugins** to reload the icon assets and actions without closing the board.
+## Scope and limits
 
-1. Open `demo/Dimension Link Demo.kicad_pcb` or a copy of your own board.
-2. Open **Dimension Link**. It opens a local browser panel.
-3. Click **H1**, then **H2**, in the panel or its footprint list. Selection order defines A → B. You can also import selected footprints with **Use KiCad selection**; check the resulting order.
-4. Choose **Horizontal distance · ΔX**, enter **45 mm**, and add the constraint. The demo begins with 40 mm between those holes.
-5. Inspect the movement preview, then click **Apply to KiCad**. H1 is the automatic anchor for an otherwise floating group; H2 is the dependent item.
-6. Save the PCB in KiCad. Change the dimension in the constraint list to preview another value, then Apply.
+- Up to **35 active driving distances**, each greater than zero and at most 2000 mm; up to 150 movable footprints.
 
-Dimension labels in the panel diagram focus their editable value. Ordinary KiCad dimension annotations are not driving constraints.
+- Whole-footprint translation only. Pad centres can be anchors, but individual pads are not moved within their footprint. Arbitrary graphics, edges and tracks are not movable targets.
 
-## Relationship semantics
+- Changing a driving Value triggers solving. Ordinary canvas dragging does not continuously enforce constraints.
 
-| Relationship | Meaning                                                                        |
-| ------------ | ------------------------------------------------------------------------------ |
-| ΔX           | B.x − A.x equals the signed value                                              |
-| ΔY           | B.y − A.y equals the signed value; KiCad Y grows downward                      |
-| Distance     | Euclidean center-to-center distance; the nearby bearing is retained where free |
-| Fixed        | Preserve the captured origin coordinates                                       |
-| Same X       | Put footprint origins on one vertical line                                     |
-| Same Y       | Put footprint origins on one horizontal line                                   |
-| Equal X / Y  | Consecutive signed spacings on that axis are equal, in pick order              |
+- Copper is not rerouted. Placement changes require routing review and DRC.
 
-Fix one or both ends, or add an overall distance, to give equal spacing a useful extent. Otherwise the first picked footprint is automatically grounded and the solver chooses a nearby solution. Radial solutions are local; complicated nonlinear arrangements may be refused even when a distant solution exists.
+- Values accept decimal millimetres, optionally followed by `mm`; expressions and other units are refused.
 
-## Saving and undo
+- Unsupported embedded footprint geometry and inconsistent constraints are refused. Nonlinear arrangements can be refused even when a distant solution exists.
 
-Constraints are stored next to the PCB as `<board>.kicad_pcb.dimension-link.json`. Keep this file with the PCB. Save the board separately in KiCad; Apply never writes the PCB file or autosaves unrelated edits.
+- Ordinary dimensions are annotations unless created with this plugin.
 
-**Undo last Apply** restores the previous placement and constraint definitions if no later footprint edits have occurred. KiCad's ordinary Undo restores geometry only; it does not change the sidecar. Refresh after native Undo and edit/reapply the constraints if desired. Only the most recent plugin Apply is available in panel history.
+## Implementation and verification
 
-Save As creates a different board identity; constraints are not copied automatically. Copied sidecars containing a different absolute board path are refused. Deleted footprint UUIDs are refused rather than silently rebound to a new part with the same reference.
+Constraint solving, IPC, sidecars and transaction handling are TypeScript. `legacy/dimension_link/__init__.py` is only the adapter required by KiCad's Python-only in-process ActionPlugin/wx host. The worker uses KiCad's bundled NNG library and a private local Unix control socket.
 
-## Limits
+See [VERIFICATION.md](VERIFICATION.md) for exact native acceptance coverage and remaining limits. Generated boards alone were modified during testing.
 
-- Constraints act on **footprint origins**, including mounting-hole footprints. Individual pads, pad edges, board edges, track segments and arbitrary graphics are not selectable constraint targets in this version.
-- Tracks, vias, zones, board outlines and electrical connectivity are not rerouted. Repair routing and run DRC after placement changes.
-- Footprints containing embedded zones or unsupported child item types are refused before mutation. Regular pads, fields, text, graphic shapes, dimensions and reference images have translation support. Live round-trip verification covers the demo mounting-hole footprint's pads, fields and circles; the other supported child types have not been exercised live.
-- Up to 200 constraints and 150 movable footprints per solve; coordinates and driving values are limited to ±2000 mm.
-- Constraints apply when you press Apply, not continuously during canvas dragging.
-- Windows and Linux packaging are not supplied or tested. The IPC protocol is language-independent, but those platforms need an NNG library and a platform-specific executable build/manifest.
-
-## Privacy
-
-The panel listens only on `127.0.0.1` on a random port. Requests require a session cookie, same-origin validation and a session header. No telemetry, cloud service or network downloads are used by the running plugin. It closes after 30 minutes without requests.
-
-## Development
-
-```sh
-bun test
-bun run typecheck
-```
-
-Tests cover dimension chains, radial constraints, equal spacing, locks, conflict refusal, stale previews, persistence, rollback, panel interactions and restoring the previous placement. Browser rendering remains a separate acceptance check.
-
-With only the generated demo PCB open in KiCad, `bun scripts/verify-live.ts` exercises the live editor API, including native Undo. It refuses any other board path and writes a local, git-ignored report to `evidence/live-api.json`.
+The earlier browser prototype and separate custom KiCad build are retained as [historical work](docs/historical.md); neither is needed for the standard-app plugin.
 
 ## License
 
-GPL-3.0-or-later. The `proto` directory contains KiCad's GPL-licensed API definitions; see `THIRD_PARTY.md`.
+GPL-3.0-or-later. The `proto` directory contains KiCad's GPL-licensed API definitions; see [THIRD_PARTY.md](THIRD_PARTY.md).

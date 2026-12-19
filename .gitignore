@@ -3,6 +3,8 @@ dist/
 ISA.md
 evidence/
 *.dimension-link.json
+*.dimension-link-direct.json
+__pycache__/
 *.tmp
 *.kicad_prl
 *.kicad_pro

@@ -6,9 +6,8 @@ import manifest from "../plugin.json";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { inflateSync } from "node:zlib";
-test("every visible toolbar action has decodable nonempty light/dark PNGs", () => {
+test("every packaged action has decodable nonempty light/dark PNGs", () => {
   for (const action of manifest.actions as any[]) {
-    if (!action["show-button"]) continue;
     for (const key of ["icons-light", "icons-dark"]) {
       expect(action[key]?.length).toBeGreaterThan(0);
       for (const file of action[key]) {

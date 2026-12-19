@@ -1,16 +1,16 @@
 {
   "identifier": "org.dimensionlink.kicad",
   "name": "Dimension Link",
-  "description": "Driving dimensions, anchors, alignment and equal spacing for PCB footprint placement. Experimental preview.",
+  "description": "Two-point driving dimensions inside standard KiCad. Edit the native dimension Value to move linked footprints.",
   "runtime": { "type": "exec" },
   "actions": [
     {
       "identifier": "open-constraints",
-      "name": "Dimension Link",
-      "description": "Open the driving-dimension constraint panel",
+      "name": "Constrain Distance",
+      "description": "Pick two points and edit the native dimension Value",
       "entrypoint": "dimension-link",
       "scopes": ["pcb"],
-      "show-button": true,
+      "show-button": false,
       "icons-light": [
         "icons/dimension-light-24.png",
         "icons/dimension-light-48.png",

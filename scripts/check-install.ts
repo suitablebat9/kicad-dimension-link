@@ -5,7 +5,8 @@ import { IPC } from "../src/ipc";
 
 export function checkInstallation() {
   const dir = join(homedir(), "Documents/KiCad/10.0/plugins/org.dimensionlink.kicad");
-  let filesInstalled = existsSync(join(dir, "plugin.json"));
+  const adapter = join(homedir(), "Documents/KiCad/10.0/scripting/plugins/dimension_link/__init__.py");
+  let filesInstalled = existsSync(join(dir, "plugin.json")) && existsSync(adapter) && existsSync(join(dir,"proto/board/board_commands.proto"));
   try { accessSync(join(dir, "dimension-link"), constants.X_OK); }
   catch { filesInstalled = false; }
   let apiAvailable = false;
