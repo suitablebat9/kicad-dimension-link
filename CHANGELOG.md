@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0 — 2026-12-19
+<!-- release: 2c0234a6dcb14e6f5e548809eb7bf5659d6d7307 -->
+<!-- isc: ISC-P13, ISC-P14, ISC-P15 -->
+
+Move unlocked connected footprints and their driving dimensions together in the native mouse preview; preserve cancellation and native Undo/Redo.
+
 ## 0.4.0 — 2026-12-18
 <!-- release: ee3bc032907fe4ab764712337e9af6815bbffd9f -->
 <!-- isc: ISC-P9, ISC-P10, ISC-P11, ISC-P12 -->
