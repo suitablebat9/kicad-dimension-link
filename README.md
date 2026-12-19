@@ -31,7 +31,7 @@ bun run install-plugin
 
 Restart the PCB Editor after installation. Updating uses `bun run install-plugin --update` and retains backups.
 
-The installer places the worker/resources in `~/Documents/KiCad/10.0/plugins/org.dimensionlink.kicad` and the toolbar/startup adapter in `~/Documents/KiCad/10.0/scripting/plugins/dimension_link`. It does not modify the KiCad application bundle. The compiled worker needs no separate Bun installation.
+The installer keeps the worker and resources in `~/Library/Application Support/Dimension Link/runtime`, outside cloud-managed Documents storage. KiCad discovery links live at `~/Documents/KiCad/10.0/plugins/org.dimensionlink.kicad` and `~/Documents/KiCad/10.0/scripting/plugins/dimension_link`. It does not modify the KiCad application bundle. The compiled worker needs no separate Bun installation. `--offline` installs files without probing a running API; this does not verify activation.
 
 The `dist/dimension-link` folder is a build payload, not a Plugin and Content Manager package. Both the worker and the action-plugin adapter must be installed. The supplied installer handles both.
 
@@ -49,7 +49,7 @@ Save As and moving/renaming a board do not migrate the sidecar automatically. A 
 
 - Whole-footprint translation only. Pad centres can be anchors, but individual pads are not moved within their footprint. Arbitrary graphics, edges and tracks are not movable targets.
 
-- Changing a driving Value triggers solving. Ordinary canvas dragging does not continuously enforce constraints.
+- Changing a driving Value or placing a moved linked footprint triggers solving. The moved footprint stays where you placed it, connected footprints adjust to preserve the driving distances, and dimension endpoints follow their footprint/pad anchors. A conflicting placement is rolled back. KiCad's native dragging preview remains unchanged; propagation happens after placement when its API becomes available. Copper is not rerouted.
 
 - Copper is not rerouted. Placement changes require routing review and DRC.
 

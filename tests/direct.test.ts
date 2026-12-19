@@ -2,8 +2,8 @@ import { test, expect } from "bun:test";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { captureAnchor, DirectEngine, planDirect, distanceValue, type State, type Link } from "../src/direct";
-import { pack, unpack } from "../src/ipc";
+import { captureAnchor, DirectEngine, planDirect, distanceValue, stateKey, type State, type Link } from "../src/direct";
+import { pack, unpack, moveFootprint } from "../src/ipc";
 
 const links:Link[]=[{id:"dimension",a:{owner:"A"},b:{owner:"B"}}];
 function fixture(path="/tmp/board"):State {
@@ -121,3 +121,50 @@ test("failed update drops the transaction; persistence reloads stable references
   mock.reject=true;mock.state.dims[0].overrideText="45";await expect(engine.tick()).rejects.toThrow("rejected");
   expect(mock.state.board.points[1].x).toBe(120);expect(mock.calls.some(c=>c.name==="EndCommit"&&c.data.action===2)).toBe(true);
 }));
+
+function relocate(mock:Mock,id:string,x:number,y:number) {
+  const i=mock.state.board.raw.findIndex((r:any)=>r.data.id.value===id),p=mock.state.board.points[i];
+  const any=moveFootprint(mock.state.board.raw[i].any,Math.round((x-p.x)*1e6),Math.round((y-p.y)*1e6));
+  mock.state.board.raw[i]={any,data:unpack(any)};Object.assign(p,{x,y});
+}
+test("a placed linked footprint drives its neighbor and endpoints in one native Undo",async()=>withEngine(async(engine,mock)=>{
+  relocate(mock,"B",125,80);await engine.tick();
+  expect(mock.state.board.points[1].x).toBe(125);expect(mock.state.board.points[0].x).toBe(85);
+  expect(mock.state.dims[0].aligned.start.xNm).toBe(85e6);expect(mock.state.dims[0].aligned.end.xNm).toBe(125e6);expect(mock.state.dims[0].overrideText).toBe("40");
+  expect(mock.calls.filter(c=>c.name==="RunAction"&&c.data.action==="common.Interactive.undo")).toHaveLength(1);
+  expect(mock.calls.filter(c=>c.name==="BeginCommit")).toHaveLength(1);
+  const after=structuredClone(mock.state),count=mock.calls.length;
+  mock.state=structuredClone(mock.baseline);await engine.tick();mock.state=after;await engine.tick();
+  expect(mock.calls.slice(count).some(c=>c.name==="BeginCommit"||c.name==="RunAction")).toBe(false);
+}));
+test("3D models retain their original payload including unknown fields during translation",()=>{
+  const f=fixture().board.raw[1].data;
+  const model=pack("kiapi.board.types.Footprint3DModel",{filename:"model.step",scale:{xNm:1,yNm:2,zNm:3},rotation:{xNm:4,yNm:5,zNm:6},offset:{xNm:7,yNm:8,zNm:9},visible:true,opacity:0.75});
+  model.value=Buffer.concat([model.value,Buffer.from([0xa0,0x06,0x07])]);
+  f.definition.items.push(model as never);const raw=pack("kiapi.board.types.FootprintInstance",f),moved=unpack(moveFootprint(raw,5e6,-3e6));
+  expect(moved.position).toEqual({xNm:125e6,yNm:77e6});expect(moved.definition.items[0].type_url).toBe(model.type_url);
+  expect(Buffer.from(moved.definition.items[0].value)).toEqual(Buffer.from(model.value));expect(unpack(raw).position.xNm).toBe(120e6);
+});
+test("conflicting move against a locked anchor rolls back without a partial transaction",async()=>withEngine(async(engine,mock)=>{
+  mock.state.board.points[0].locked=true;mock.state.board.raw[0].data.locked=2;mock.state.board.raw[0].any=pack("kiapi.board.types.FootprintInstance",mock.state.board.raw[0].data);
+  mock.baseline=structuredClone(mock.state);engine.adopt(engine.read());relocate(mock,"B",125,80);
+  await expect(engine.tick()).rejects.toThrow("conflict");expect(mock.state.board.points[1].x).toBe(120);expect(mock.state.dims[0].aligned.end.xNm).toBe(120e6);expect(mock.calls.some(c=>c.name==="BeginCommit")).toBe(false);
+}));
+test("chains follow the moved end while unrelated footprints stay put",()=>{
+  const s=fixture();for(const [id,x]of [["C",165],["unrelated",200]] as const){const data=structuredClone(s.board.raw[1].data);data.id.value=id;data.position.xNm=x*1e6;s.board.raw.push({data,any:pack("kiapi.board.types.FootprintInstance",data)});s.board.points.push({id,ref:id,x,y:80,locked:false});}
+  s.dims.push({...structuredClone(s.dims[0]),id:{value:"second"}});
+  const result=planDirect(s,[...links,{id:"second",a:{owner:"B"},b:{owner:"C"}}],["C"]).map(unpack);
+  expect(result.find(x=>x.id.value==="A")!.position.xNm).toBe(85e6);expect(result.find(x=>x.id.value==="B")!.position.xNm).toBe(125e6);expect(result.some(x=>x.id.value==="unrelated")).toBe(false);expect(result.find(x=>x.id.value==="second")!.aligned.end.xNm).toBe(165e6);
+});
+test("moved pad anchors retain rigid offsets and attached dimension endpoints",()=>{
+  const s=fixture();for(let i=0;i<2;i++){const f=s.board.raw[i].data;f.definition.items.push(pack("kiapi.board.types.Pad",{id:{value:"pad"+i},position:{xNm:(s.board.points[i].x+2)*1e6,yNm:80e6}}) as never);s.board.raw[i].any=pack("kiapi.board.types.FootprintInstance",f);}
+  const moved=moveFootprint(s.board.raw[1].any,5e6,0);s.board.raw[1]={data:unpack(moved),any:moved};s.board.points[1].x=125;
+  const result=planDirect(s,[{id:"dimension",a:{owner:"A",feature:"pad0"},b:{owner:"B",feature:"pad1"}}],["B"]).map(unpack),a=result.find(x=>x.id.value==="A")!,d=result.find(x=>x.id.value==="dimension")!;
+  expect(a.position.xNm).toBe(85e6);expect(unpack(a.definition.items[0]).position.xNm).toBe(87e6);expect(d.aligned.start.xNm).toBe(87e6);expect(d.aligned.end.xNm).toBe(127e6);
+});
+test("Undo comparison tolerates regenerated field text IDs while guarding contents and anchor IDs",()=>{
+  const s=fixture();const f:any=s.board.raw[0].data;f.referenceField={id:{id:0},name:"Reference",text:{id:{value:"old"},text:{text:"H1",position:{xNm:80e6,yNm:80e6}}}};s.board.raw[0].any=pack("kiapi.board.types.FootprintInstance",f);
+  const key=stateKey(s),changed=structuredClone(s);changed.board.raw[0].data.referenceField.text.id.value="new";changed.board.raw[0].any=pack("kiapi.board.types.FootprintInstance",changed.board.raw[0].data);expect(stateKey(changed)).toBe(key);
+  changed.board.raw[0].data.referenceField.text.text.text="Different";changed.board.raw[0].any=pack("kiapi.board.types.FootprintInstance",changed.board.raw[0].data);expect(stateKey(changed)).not.toBe(key);
+  const anchor=structuredClone(s);anchor.board.raw[0].data.id.value="different";anchor.board.raw[0].any=pack("kiapi.board.types.FootprintInstance",anchor.board.raw[0].data);expect(stateKey(anchor)).not.toBe(key);
+});

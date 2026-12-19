@@ -232,6 +232,8 @@ export function moveFootprint(raw: any, dx: number, dy: number) {
     if (f[key]) translateTree(f[key], type("kiapi.board.types.Field"), dx, dy);
   for (const item of f.definition?.items || []) {
     const name = item.type_url.split("/").pop();
+    // Model transforms use the footprint frame; retain their original Any bytes.
+    if (name === "kiapi.board.types.Footprint3DModel") continue;
     // Zones have mixed local and board coordinate frames; refuse rather than corrupt them.
     const supported = [
       "Pad",

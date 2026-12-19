@@ -1,6 +1,6 @@
 ---
-phase: complete
-progress: 8/8
+phase: climbing
+progress: 8/12
 ---
 
 # Standard KiCad driving dimensions
@@ -11,13 +11,13 @@ progress: 8/8
 Click two PCB points and edit their driving dimension directly inside standard KiCad.
 
 ### L2
-An installed plugin makes footprint placement respond to native dimension edits.
+An installed plugin preserves linked footprint distances through native edits and placement moves.
 
 - Start point picking from the existing PCB Editor.
 
 - Select exactly two snapped points with the mouse.
 
-- Edit the native dimension Value to move linked footprints.
+- Edit Value or place a moved footprint to propagate linked constraints.
 
 - Retain stable references, conflict refusal, persistence and native Undo.
 
@@ -33,6 +33,14 @@ The requested interaction is a plugin in standard KiCad: click two points and ed
 ## Features
 
 ### F3 — Standard editor plugin
+
+- [x] ISC-P12: Installed runtime files remain outside cloud-managed Documents storage. Evidence: local Application Support payload, resolved discovery links, installer readback and successful standard-app fixture startup.
+
+- [x] ISC-P9: Translating a footprint with a 3D model preserves the model payload unchanged. Evidence: native40→45 moves H4 to125; all four model payloads unchanged; unknown-field regression passes.
+
+- [x] ISC-P10: Placing a moved linked footprint preserves driving distances and attached dimension endpoints. Evidence: native Move Exactly+5 moves H4=125→130 and H3=80→85, distance45 and endpoints attached; one native Undo/Redo restores exact coordinates; chain/pad regressions pass. Free-mouse preview is not verified by this replay.
+
+- [x] ISC-P11: A move conflicting with locked anchors is refused atomically. Evidence: native locked-H3 move refuses+5, retains coordinates, endpoints, Value45, lock and model bytes; rollback/Undo regressions pass.
 
 - [x] ISC-P1: Register inside the existing standard editor without replacing its executable or engine. Probe: installed action launch plus executable/engine signature validation; resource-seal limitations are recorded separately.
 
@@ -72,10 +80,16 @@ The requested interaction is a plugin in standard KiCad: click two points and ed
 | ISC-P6 | Native Undo/Redo and exact state readback |
 | ISC-P7 | Stale-cursor mouse replay; one-pick Escape cancellation |
 | ISC-P8 | Retained-runtime migration; three refreshes; toolbar replay |
+| ISC-P9 | Model-bearing native Value edit; unchanged model payload test |
+| ISC-P10 | Native Move/place and Undo/Redo; chain/pad regression |
+| ISC-P11 | Conflicting move rollback; unrelated edit and Undo regression |
+| ISC-P12 | Installed paths and native startup readback |
 
 Evidence and practical limits: [VERIFICATION.md](VERIFICATION.md). Automated checks: `bun test` and `bun run typecheck`. Native checks used only a generated four-hole board.
 
 ## Decisions
+
+- Footprint placement now triggers solving after the editor releases its interactive API busy state. The native drag preview is unchanged, and copper is not rerouted.
 
 - The thin ActionPlugin/wx adapter receives mouse button pairs on the drawing panel and its GLCanvas children, forwarding one native cursor-click action per release. It clears the automatically primed origin before accepting picks.
 

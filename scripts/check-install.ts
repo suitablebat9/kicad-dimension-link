@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { IPC } from "../src/ipc";
 
-export function checkInstallation() {
+export function checkInstallation(probeAPI=true) {
   const dir = join(homedir(), "Documents/KiCad/10.0/plugins/org.dimensionlink.kicad");
   const adapter = join(homedir(), "Documents/KiCad/10.0/scripting/plugins/dimension_link/__init__.py");
   let filesInstalled = existsSync(join(dir, "plugin.json")) && existsSync(adapter) && existsSync(join(dir,"proto/board/board_commands.proto"));
@@ -11,7 +11,7 @@ export function checkInstallation() {
   catch { filesInstalled = false; }
   let apiAvailable = false;
   let ipc: IPC | undefined;
-  try { ipc = new IPC(); apiAvailable = !!ipc.call("GetVersion").version; }
+  try { if(probeAPI){ipc = new IPC(); apiAvailable = !!ipc.call("GetVersion").version;} }
   catch { /* Offline or disabled is setup-incomplete, never a successful activation. */ }
   finally { ipc?.close(); }
   return { filesInstalled, apiAvailable, toolbarDiscovery: "unverified" };

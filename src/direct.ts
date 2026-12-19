@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, writeFileSync, renameSync, lstatSync } from "node:fs";
 import { IPC, pack, unpack, moveFootprint } from "./ipc";
-import { boardPath, fingerprint, type Snapshot } from "./service";
+import { boardPath, fingerprint as snapshotFingerprint, type Snapshot } from "./service";
 import { solve, type Point, type Constraint } from "./solver";
 
 export type Anchor = { owner?: string; feature?: string; fixed?: [number, number] };
@@ -8,6 +8,20 @@ export type Link = { id: string; a: Anchor; b: Anchor };
 export type State = { board: Snapshot; dims: any[] };
 const xy = (p: any): [number, number] => [(p?.xNm || 0) / 1e6, (p?.yNm || 0) / 1e6];
 const vector = (p: number[]) => ({ xNm: Math.round(p[0] * 1e6), yNm: Math.round(p[1] * 1e6) });
+// KiCad Undo regenerates the BoardText UUID nested inside footprint Fields.
+// FieldId/name identify these fields; their content and all anchor UUIDs remain guarded.
+function fingerprint(s:Snapshot) {
+  const raw=s.raw.map((r:any)=>{
+    const data=structuredClone(r.data);
+    const normalize=(field:any)=>{if(field?.text)delete field.text.id;};
+    for(const parent of [data,data.definition])if(parent)for(const key of ["referenceField","valueField","datasheetField","descriptionField"])normalize(parent[key]);
+    for(const item of data.definition?.items||[])if(item.type_url.endsWith(".Field")) {
+      const field=unpack(item);normalize(field);Object.assign(item,pack("kiapi.board.types.Field",field));
+    }
+    return {...r,data,any:pack(r.any.type_url.split("/").pop(),data)};
+  });
+  return snapshotFingerprint({...s,raw});
+}
 export const stateKey = (s: State) => JSON.stringify([fingerprint(s.board), s.dims.slice().sort((a,b)=>a.id.value.localeCompare(b.id.value))]);
 export function distanceValue(d: any): number {
   const text = d.overrideTextEnabled ? d.overrideText : "";
@@ -44,8 +58,13 @@ export function captureAnchor(s: Snapshot, point: [number, number], allowFixed: 
   if (allowFixed) return { fixed: point };
   throw Error("The second point must snap to a footprint origin or pad centre.");
 }
-export function planDirect(s: State, links: Link[]) {
+export function planDirect(s: State, links: Link[], movedOwners: string[] = []) {
   const points: Point[] = s.board.points.map(p => ({...p})), constraints: Constraint[] = [];
+  for(const id of movedOwners) {
+    const p=points.find(p=>p.id===id);
+    if(!p)throw Error("A moved footprint is missing.");
+    constraints.push({id:"move:"+id,kind:"fixed",items:[id],x:p.x,y:p.y});
+  }
   const active = links.filter(l => s.dims.some(d => d.id.value === l.id));
   const anchorNode = (a: Anchor, id: string) => {
     const p = resolveAnchor(s.board, a);
@@ -117,14 +136,14 @@ export class DirectEngine {
     writeFileSync(temp,JSON.stringify({version:2,board:this.path,links:this.links},null,2),{mode:0o600});
     renameSync(temp,this.sidecar());
   }
-  transaction(s: State, items: any[], create=false) {
+  transaction(s: State, items: any[], create=false, message="Dimension Link: edit driving distance") {
     const id=this.ipc.call("BeginCommit",{header:s.board.header}).id;
     if (!id?.value) throw Error("Native undo transaction unavailable.");
     try {
       const r=this.ipc.call(create?"CreateItems":"UpdateItems",{header:s.board.header,items});
       const results=create?r.createdItems:r.updatedItems;
       if(r.status!==1 || results?.length!==items.length || results.some((i:any)=>i.status?.code!==1)) throw Error("KiCad rejected a dimension or footprint update.");
-      this.ipc.call("EndCommit",{id,action:1,header:s.board.header,message:create?"Dimension Link: create driving distance":"Dimension Link: edit driving distance"});
+      this.ipc.call("EndCommit",{id,action:1,header:s.board.header,message:create?"Dimension Link: create driving distance":message});
     } catch(e) { this.ipc.call("EndCommit",{id,action:2,header:s.board.header}); throw e; }
   }
   async undoTo(expected: State) {
@@ -182,8 +201,32 @@ export class DirectEngine {
       const a=this.previous!.dims.find(d=>d.id.value===l.id), b=s.dims.find(d=>d.id.value===l.id);
       return a && b && (a.overrideText!==b.overrideText || a.overrideTextEnabled!==b.overrideTextEnabled);
     });
-    if(!changed.length) { this.adopt(s); return; }
     const before=this.previous!;
+    if(!changed.length) {
+      const active=this.links.filter(l=>s.dims.some(d=>d.id.value===l.id)),moved=new Set<string>();
+      for(const link of active)for(const a of [link.a,link.b]) {
+        if(!a.owner)continue;
+        const old=resolveAnchor(before.board,a),now=resolveAnchor(s.board,a);
+        if(Math.hypot(old[0]-now[0],old[1]-now[1])>0.0000005)moved.add(a.owner);
+      }
+      if(!moved.size){this.adopt(s);return;}
+      if(JSON.stringify(s.dims)!==JSON.stringify(before.dims) || s.board.raw.length!==before.board.raw.length || s.board.raw.some((r:any)=>!before.board.raw.some((p:any)=>p.data.id.value===r.data.id.value))) {
+        this.adopt(s);throw Error("Other items changed with the footprint move; constraints were not applied.");
+      }
+      let items:any[];
+      try {
+        items=planDirect(s,this.links,[...moved]);
+        const solved=new Set(items.map(i=>unpack(i).id?.value));
+        // The original native Move is undone before committing its complete result.
+        for(const r of s.board.raw) {
+          const old=before.board.raw.find((p:any)=>p.data.id.value===r.data.id.value)!;
+          if(!solved.has(r.data.id.value) && !Buffer.from(r.any.value).equals(Buffer.from(old.any.value)))items.push(r.any);
+        }
+      }catch(e){await this.undoTo(before);this.adopt(this.read());throw e;}
+      await this.undoTo(before);
+      this.transaction(before,items,false,"Dimension Link: move constrained footprints");
+      this.verify(this.read());this.save();return;
+    }
     const unchangedDims=s.dims.filter(d=>!changed.some(l=>l.id===d.id.value));
     if(fingerprint(s.board)!==fingerprint(before.board) || JSON.stringify(unchangedDims)!==JSON.stringify(before.dims.filter(d=>!changed.some(l=>l.id===d.id.value)))) {
       this.adopt(s); throw Error("Other geometry changed with the value; no driving movement was applied.");
@@ -193,12 +236,15 @@ export class DirectEngine {
     catch(e) { await this.undoTo(before); this.adopt(this.read()); throw e; }
     await this.undoTo(before);
     this.transaction(before,items);
-    const after=this.read();
+    this.verify(this.read());this.save();
+  }
+  verify(after:State) {
     for(const link of this.links) {
       const d=after.dims.find(d=>d.id.value===link.id); if(!d) continue;
       const a=resolveAnchor(after.board,link.a),b=resolveAnchor(after.board,link.b);
       if(Math.abs(Math.hypot(a[0]-b[0],a[1]-b[1])-distanceValue(d))>0.000002) throw Error("Readback differs from the solved distance; use native Undo.");
+      if(!d.aligned || Math.hypot(...xy(d.aligned.start).map((v,i)=>v-a[i]) as [number,number])>0.000002 || Math.hypot(...xy(d.aligned.end).map((v,i)=>v-b[i]) as [number,number])>0.000002)throw Error("Dimension endpoints differ from their footprint anchors; use native Undo.");
     }
-    this.adopt(after); this.save();
+    this.adopt(after);
   }
 }

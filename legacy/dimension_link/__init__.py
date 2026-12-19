@@ -32,7 +32,7 @@ for _name in ("_old", "_prior", "_prior_timer"):
 _retired = False
 _adapter_digest = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
-_root = Path(__file__).resolve().parents[3] / "plugins" / "org.dimensionlink.kicad"
+_root = Path.home() / "Library" / "Application Support" / "Dimension Link" / "runtime"
 _exe = _root / "dimension-link"
 _notice = Path(tempfile.gettempdir()) / ("dimension-link-" + str(os.getuid())) / ("notice-" + str(os.getpid()) + ".json")
 _last_notice = ""

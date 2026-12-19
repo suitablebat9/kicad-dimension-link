@@ -5,6 +5,8 @@ import {
   chmodSync,
   readFileSync,
   renameSync,
+  symlinkSync,
+  unlinkSync,
 } from "node:fs";
 import { homedir } from "node:os";
 import { resolve, join } from "node:path";
@@ -32,10 +34,14 @@ if (existsSync(dest)) {
     );
 }
 mkdirSync(parent, { recursive: true });
-const staged = join(parent, ".dimension-link-stage-" + crypto.randomUUID());
+const local=join(homedir(),"Library/Application Support/Dimension Link");
+mkdirSync(local,{recursive:true});
+const runtime=join(local,"runtime");
+const staged = join(local, "stage-" + crypto.randomUUID());
 cpSync(src, staged, { recursive: true, errorOnExist: true, force: false });
 chmodSync(join(staged, "dimension-link"), 0o755);
 let backup: string | undefined;
+let runtimeBackup: string | undefined;
 if (existsSync(dest)) {
   const backups = resolve(parent, "../plugin-backups");
   mkdirSync(backups, { recursive: true });
@@ -43,8 +49,18 @@ if (existsSync(dest)) {
   renameSync(dest, backup);
 }
 try {
-  renameSync(staged, dest);
+  if(existsSync(runtime)){
+    runtimeBackup=join(local,"backup-"+Date.now());
+    renameSync(runtime,runtimeBackup);
+  }
+  renameSync(staged, runtime);
+  symlinkSync(runtime,dest,"dir");
 } catch (error) {
+  if(runtimeBackup){
+    if(existsSync(runtime))renameSync(runtime,join(local,"failed-"+Date.now()));
+    renameSync(runtimeBackup,runtime);
+  }
+  if(existsSync(dest))unlinkSync(dest);
   if (backup) renameSync(backup, dest);
   throw error;
 }
@@ -62,6 +78,6 @@ if(existsSync(adapter)) {
   const backups=resolve(parent,"../plugin-backups");mkdirSync(backups,{recursive:true});
   renameSync(adapter,join(backups,"dimension-link-adapter-"+Date.now()));
 }
-cpSync(join(src,"legacy/dimension_link"),adapter,{recursive:true,errorOnExist:true});
+symlinkSync(join(runtime,"legacy/dimension_link"),adapter,"dir");
 console.log("Stock KiCad toolbar/startup adapter installed. Restart the PCB Editor to load it.");
-console.log(JSON.stringify(checkInstallation(), null, 2));
+console.log(JSON.stringify(checkInstallation(!process.argv.includes("--offline")), null, 2));

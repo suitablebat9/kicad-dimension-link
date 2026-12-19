@@ -1,5 +1,19 @@
 # Verification — standard KiCad plugin
 
+## Connected movement and 3D models
+
+December 18, 2026: standard KiCad 10.0.5, generated four-hole fixture with a Footprint3DModel on each footprint. Native Dimension Properties 40→45 moved H4 from120 to125 mm; all four serialized model payloads remained unchanged. Translation preserves model-relative transforms and opaque model bytes, including fields unknown to the client.
+
+Native Move Exactly +5 mm on H4 moved it125→130 and propagated H3=80→85, maintaining45 mm. API readback confirmed both dimension endpoints followed their footprint anchors. H1/H2 remained at their original coordinates. The Edit menu showed one `Dimension Link: move constrained footprints` Undo entry; actual native Undo and Redo restored each complete state exactly. With H3 locked, another+5 attempt produced a native conflict warning and retained the preceding coordinates, endpoints, dimension Value, lock and model payloads.
+
+The first replay exposed KiCad regenerating the BoardText UUID nested within a footprint Field during Undo. Direct-editor comparison now normalizes those IDs while guarding FieldId, field content, geometry, footprint and pad IDs. Regressions verify both the tolerated identity change and refused content/anchor changes. Native Move Exactly and its mouse-operated dialog were verified; free-mouse cursor preview was not verified by that replay. Solving runs after placement when the API becomes available, rather than continuously during the native dragging preview.
+
+macOS cloud offloading stalled reads of installed icons, adapters, third-party plugins and an earlier generated board. The runtime now resides in local Application Support, with KiCad discovery links in its normal user plugin locations. Successful startup and the native checks above used the local payload and a local generated board. Other installed plugins and personal PCB files were not migrated.
+
+The current automated suite has45 passing tests and339 assertions, including connected chains, pad offsets, locked movement rollback, native Undo-state recognition and unchanged 3D-model bytes. TypeScript checking passes. Earlier rows below record their original release coverage.
+
+## Earlier picker and persistence acceptance
+
 **Toolbar mouse acceptance passed after reopening the earlier menu-only result.** The supplied recording showed toolbar activation retaining the stale cursor origin. Inspection found toolbar keyboard focus on a control rather than the drawing canvas, plus three retained event handlers in the existing session. The adapter now resolves the drawing canvas explicitly and restores its focus on both mouse down and release before forwarding KiCad's native snapped cursor-click action. Capture ends after the second point or Escape.
 
 KiCad replaces plugin module dictionaries during refresh, so cleanup based only on module globals missed retained handlers. The adapter now retires preceding live filters and timers across those dictionaries. After three actual Refresh Plugins actions, runtime inspection reports exactly one active filter and one timer. The final toolbar replay below then passed. Refreshing the existing main editor also reports one filter and one timer, with its loaded adapter SHA-256 matching the installed file (`9f09265fce446455a38b1c23b2dbf4377dd137f4c183b24a2d53ac5e55edda45`). The private runtime status contains handler counts and an adapter digest, without board contents or click coordinates.
