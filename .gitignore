@@ -1,6 +1,5 @@
 node_modules/
 dist/
-ISA.md
 evidence/
 *.dimension-link.json
 *.dimension-link-direct.json

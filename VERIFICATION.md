@@ -1,11 +1,17 @@
 # Verification — standard KiCad plugin
 
+**Mouse acceptance passed.** The first-click report exposed a gap in the earlier keyboard-only replay: KiCad primes its radial tool with the previous cursor position. The adapter now clears that primed origin and explicitly consumes two mouse button pairs on the drawing panel or its canvas children, forwarding each release through KiCad's native snapped cursor-click action. Capture ends after the second point or Escape. Refresh Plugins retires the preceding filter and timer.
+
+Actual mouse replay in standard KiCad: launch away from the first target; click H3=(80,110), then H1=(80,80). Exactly those two button clicks open native Properties at 30 mm. Editing to 35 mm moves linked geometry; API readback gives endpoints (80.138446,114.999726) and (80,80), separated by 35 mm within rounding tolerance. One native Undo restores the 30 mm dimension, its exact original endpoints, and every original footprint coordinate. Native screenshots show the resulting visible dimension. The mouse-position helper used explicitly authorized macOS cursor controls; button down/up used native app controls. Neither endpoint used Return as test input.
+
+Earlier coordinate-only automation left the hardware cursor behind its displayed software pointer. The authorized cursor-position probe removed that verifier mismatch. Event tracing also established that mouse events originate in GLCanvas, a child of the focused drawing panel; the final handler covers both and contains no diagnostic logging.
+
 Tested December 18, 2026, against the existing **unmodified KiCad 10.0.5** installation on macOS Apple Silicon. All board mutations used a generated four-hole PCB.
 
 | Outcome | Observed evidence | Result |
 | --- | --- | --- |
 | Installed standard-app action | Standard PCB Editor → Tools → External Plugins lists Constrain Distance; invoking that actual menu action starts the picker | Pass |
-| Exactly two points | Two native cursor-click actions at H3=(80,110), H4=(120,110) open stock Dimension Properties with Value=40; no third placement click | Pass |
+| Exactly two mouse points | Actual button clicks H3 then H1 open native Properties=30; Undo readback confirms exact endpoints (80,110)–(80,80) | Pass |
 | Direct native edit | Change Value 40→45 and OK; API readback gives H3 x=80, H4 x=125, aligned dimension=45; no temporary radial remains | Pass |
 | Save/reopen relationships | Save at 45, quit/reopen in stock editor; automatic installed worker loads the UUID sidecar; native 45→50 edit gives H1 x=80 and H2 x=130 | Pass |
 | Native Undo/Redo | With installed worker active, one Undo restores H4 x=120 and dimension=40; one Redo restores H4 x=125 and dimension=45 | Pass |
@@ -19,7 +25,7 @@ Tested December 18, 2026, against the existing **unmodified KiCad 10.0.5** insta
 | Automated suite | 39 tests, 312 assertions; TypeScript checking passes | Pass |
 | Stock editor code | Signed PCB editor executable code and _pcbnew.kiface validate; installer writes only user plugin directories | Pass |
 
-KiCad's **keyboard cursor controls and Return (native cursor click)** exercised the actual PCB canvas picker. Coordinate mouse automation is unavailable, so this does not claim a separately automated mouse-coordinate test. Menu and dialog interactions used native accessibility controls. Native screenshot capture returned a blank image; visual appearance is not claimed from that capture.
+The earlier release checks used keyboard cursor controls. The new mouse replay above supersedes their picker coverage. Menu and dialog interactions used native accessibility controls. Current native screenshot capture renders the actual board and visible 35 mm dimension; earlier blank captures were not visual evidence.
 
 The first point can be a fixed grid point or a footprint/pad anchor; the second must be a footprint/pad anchor. Live checks cover mounting-hole footprint origins; pad offsets and missing-pad behavior have automated coverage.
 
