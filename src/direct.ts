@@ -117,6 +117,7 @@ export class DirectEngine {
   links: Link[] = [];
   path = "";
   known = new Set<string>();
+  linkedMoveActive = false;
   constructor(public ipc: IPC, public notice: (message:string)=>void = console.error, public testBoard?: string) {}
   read(): State {
     const board = this.ipc.snapshot();
@@ -124,6 +125,8 @@ export class DirectEngine {
     if (this.testBoard && path !== this.testBoard) throw Error("Test process refuses a different board.");
     const r = this.ipc.call("GetItems", { header:board.header, types:[15] });
     if (r.status !== 1) throw Error("Cannot read native dimensions.");
+    const check=this.ipc.snapshot();
+    if(boardPath(check)!==path || fingerprint(check)!==fingerprint(board))throw Error("KiCad busy: board changed during snapshot.");
     return { board, dims:(r.items || []).map(unpack) };
   }
   adopt(s: State) {
@@ -191,9 +194,19 @@ export class DirectEngine {
     this.ipc.call("AddToSelection",{header:s.board.header,items:items.map(value=>({value}))});
     // Use the ordinary Move action: its local native commit owns both cancel
     // and placement. InteractiveMoveItems uses a client-owned API commit.
-    if(this.ipc.call("RunAction",{action:"pcbnew.InteractiveMove.move"}).status!==1)throw Error("Native connected Move is unavailable.");
+    this.linkedMoveActive=true;
+    try {
+      if(this.ipc.call("RunAction",{action:"pcbnew.InteractiveMove.move"}).status!==1)throw Error("Native connected Move is unavailable.");
+    } catch(e){this.linkedMoveActive=false;throw e;}
+  }
+  finishLinkedMove() {
+    if(!this.linkedMoveActive)return;
+    const s=this.read();
+    this.verify(s);
+    this.linkedMoveActive=false;
   }
   async tick() {
+    if(this.linkedMoveActive)return;
     const s=this.read();
     if(boardPath(s.board)!==this.path || !this.previous) { this.adopt(s); return; }
     if(this.armed) {

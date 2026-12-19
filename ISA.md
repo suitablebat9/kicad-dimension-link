@@ -1,6 +1,6 @@
 ---
-phase: climbing
-progress: 13/15
+phase: complete
+progress: 15/15
 ---
 
 # Standard KiCad driving dimensions
@@ -34,11 +34,11 @@ The requested interaction is a plugin in standard KiCad: click two points and ed
 
 ### F3 — Standard editor plugin
 
-- [ ] ISC-P13: Selecting an unlocked linked footprint and pressing M moves its connected footprints and dimensions together throughout the native cursor preview, before placement. Probe: two separated in-progress mouse positions show all linked items moving, with unchanged separation; cancel restores baseline.
+- [x] ISC-P13: Selecting an unlocked linked footprint and pressing M moves its connected footprints and dimensions together throughout the native cursor preview, before placement. Evidence: actual mouse positions (800,550) and (950,450) show H3/H4 and their45 mm dimension moving before placement; Escape restores every coordinate and dimension exactly. Preview-polling regression passes.
 
 - [x] ISC-P14: A component containing locked footprints or fixed anchors cannot start rigid linked movement. Evidence: linkedMoveItems and M dispatch regressions reject before selection changes or native Move. Pending unsolved Value edits retain their preceding baseline for normal solving.
 
-- [ ] ISC-P15: Placed native linked movement retains normal Undo/Redo without a second plugin move transaction. Probe: place native connected move, verify anchors, then one native Undo/Redo.
+- [x] ISC-P15: Placed native linked movement retains normal Undo/Redo without a second plugin move transaction. Evidence: native M/mouse placement translates H3/H4 by−4.39 mm with H1/H2 unchanged, attached45 mm dimension; one actual native Undo/Redo restores each complete state exactly after a clean fixture reload. Snapshot-consistency regression passes.
 
 - [x] ISC-P12: Installed runtime files remain outside cloud-managed Documents storage. Evidence: local Application Support payload, resolved discovery links, installer readback and successful standard-app fixture startup.
 
@@ -98,15 +98,19 @@ Evidence and practical limits: [VERIFICATION.md](VERIFICATION.md). Automated che
 
 ## Decisions
 
-- Current native evidence: connected-set cursor preview and Escape cancellation passed using keyboard cursor movement. Continuous mouse motion and placed-M Undo/Redo remain open while the explicitly approved OS permission is being enabled. No live-mouse completion claim or release has been made.
+- The live mouse replay exposed a preview-snapshot race: footprint and dimension reads are separate API calls. During native Move the worker must suspend polling until the host observes the selected items are no longer moving. ISC-P13/P15 now include cancellation without worker alerts or partial-preview adoption; a mismatched-preview regression falsifies this behavior.
+
+- Native Undo can also land between footprint and dimension reads. A state read must bracket the dimension request with matching footprint snapshots, otherwise report a busy snapshot and retry without mutating the board.
+
+- Current native evidence: continuous mouse preview at two separated positions, exact Escape restoration, mouse placement and one native Undo/Redo passed in standard KiCad. The generated fixture was reloaded before final Undo acceptance to clear transient flags retained by earlier rejected API-commit experiments.
 
 - Source diagnosis after cancellation replay: KiCad10.0.5 EDIT_TOOL::Move pushes/reverts its local commit, but the API-supplied commit branch does neither. Linked movement therefore expands selection and invokes the ordinary native Move action, avoiding the API-owned commit path.
 
 - The requested interaction requires cursor-time movement. For unlocked connected components, M starts KiCad's native multi-item movement with connected footprints and their dimensions. This is rigid translation preserving every driving distance, not an IPC solve during the busy drag loop. Locked/fixed components are refused.
 
-- Native acceptance for this extension used Move Exactly, native Value editing, native Undo/Redo and locked-move refusal on a generated model-bearing board. Automated tests cover chain/pad propagation and normalized Undo identity. A separate free-mouse preview claim is not made.
+- Earlier post-placement acceptance used Move Exactly, native Value editing, native Undo/Redo and locked-move refusal on a generated model-bearing board. Live M acceptance extends this coverage; hover-only M and G remain ordinary KiCad commands.
 
-- Footprint placement now triggers solving after the editor releases its interactive API busy state. The native drag preview is unchanged, and copper is not rerouted.
+- Individual footprint placement triggers solving after the editor releases its interactive API busy state. Selected-footprint M uses native connected-set preview; copper is not rerouted.
 
 - The thin ActionPlugin/wx adapter receives mouse button pairs on the drawing panel and its GLCanvas children, forwarding one native cursor-click action per release. It clears the automatically primed origin before accepting picks.
 

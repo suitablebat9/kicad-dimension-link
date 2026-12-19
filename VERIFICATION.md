@@ -1,5 +1,17 @@
 # Verification — standard KiCad plugin
 
+## Live connected Move
+
+December19,2026: standard unmodified KiCad10.0.5, generated model-bearing four-hole PCB. Selecting H4 and pressing M selects H3/H4 and their driving dimension. Actual authorized macOS mouse movement to two separated positions (800,550) and (950,450) visibly moved both footprints and the45 mm dimension before any placement click. H1/H2 stayed still. Escape restored all footprint coordinates and the complete dimension payload exactly.
+
+After reloading the disposable fixture, a native M followed by actual mouse movement and placement translated both linked footprints by−4.39 mm in X, with H1/H2 unchanged. Readback verified45 mm spacing and attached endpoints. One native Cmd-Z restored the exact baseline coordinates and dimension; Cmd-Shift-Z restored the exact placed state. The native Undo entry was Move. No personal board received acceptance mutations.
+
+The worker suspends polling throughout this native move and resumes when the host observes that selected items are no longer moving. Separate footprint/dimension reads also require matching bracketing footprint snapshots. Automated regressions cover transient mismatches without Undo or mutation. The suite passes51 tests and360 assertions; TypeScript checking passes.
+
+Earlier rejected client-owned move experiments left transient moving flags in the disposable fixture, causing native Undo to omit footprints. Save/reload cleared that test contamination; the final replay above uses the ordinary native Move action with its local commit. No such client-owned move is used by this implementation.
+
+This live path is rigid translation of unlocked floating connected sets, invoked by **selecting a footprint then pressing M**. Components with a locked footprint or fixed grid anchor are refused. Hover-only M, G/routing drag and copper routing are not extended by this feature.
+
 ## Connected movement and 3D models
 
 December 18, 2026: standard KiCad 10.0.5, generated four-hole fixture with a Footprint3DModel on each footprint. Native Dimension Properties 40→45 moved H4 from120 to125 mm; all four serialized model payloads remained unchanged. Translation preserves model-relative transforms and opaque model bytes, including fields unknown to the client.
@@ -10,7 +22,7 @@ The first replay exposed KiCad regenerating the BoardText UUID nested within a f
 
 macOS cloud offloading stalled reads of installed icons, adapters, third-party plugins and an earlier generated board. The runtime now resides in local Application Support, with KiCad discovery links in its normal user plugin locations. Successful startup and the native checks above used the local payload and a local generated board. Other installed plugins and personal PCB files were not migrated.
 
-The current automated suite has45 passing tests and339 assertions, including connected chains, pad offsets, locked movement rollback, native Undo-state recognition and unchanged 3D-model bytes. TypeScript checking passes. Earlier rows below record their original release coverage.
+The preceding post-placement release had45 passing tests and339 assertions, including connected chains, pad offsets, locked movement rollback, native Undo-state recognition and unchanged 3D-model bytes. Earlier rows below record their original release coverage.
 
 ## Earlier picker and persistence acceptance
 

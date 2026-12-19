@@ -198,3 +198,19 @@ test("starting a live move cannot consume an unsolved native Value edit as its b
  expect(mock.calls.some(c=>c.name==="ClearSelection"||c.name==="AddToSelection"||c.name==="RunAction")).toBe(false);
  await engine.tick();expect(mock.state.board.points[1].x).toBe(125);
 }));
+test("live preview polling cannot adopt a torn snapshot or attempt Undo before native Move finishes",async()=>withEngine(async(engine,mock)=>{
+ engine.startLinkedMove();mock.calls=[];
+ relocate(mock,"B",130,90);
+ await engine.tick();expect(mock.calls).toEqual([]);expect(engine.previous!.board.points[1].x).toBe(120);
+ mock.state=structuredClone(mock.baseline);engine.finishLinkedMove();expect(engine.linkedMoveActive).toBe(false);
+ engine.startLinkedMove();relocate(mock,"A",90,90);relocate(mock,"B",130,90);
+ mock.state.dims[0].aligned.start={xNm:90e6,yNm:90e6};mock.state.dims[0].aligned.end={xNm:130e6,yNm:90e6};
+ engine.finishLinkedMove();expect(engine.previous!.board.points[0].x).toBe(90);
+ expect(mock.calls.some(c=>c.name==="BeginCommit"||c.data.action==="common.Interactive.undo")).toBe(false);
+}));
+test("native Undo between footprint and dimension reads retries without applying a torn state",async()=>withEngine(async(engine,mock)=>{
+ const original=mock.snapshot.bind(mock);let reads=0;
+ mock.snapshot=()=>{if(++reads===2)relocate(mock,"B",125,80);return original();};
+ await expect(engine.tick()).rejects.toThrow("busy: board changed during snapshot");
+ expect(mock.calls.some(c=>c.name==="BeginCommit"||c.name==="RunAction")).toBe(false);
+}));

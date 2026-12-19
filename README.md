@@ -12,6 +12,7 @@ The installed version runs in **unmodified KiCad 10.0.5** on macOS Apple Silicon
 4. The standard **Dimension Properties** dialog opens automatically after the second point. Change **Value** to a positive distance in millimetres and leave **Override value** checked.
 5. Click **OK**. The linked footprint placement and dimension update together.
 6. Later, hover/select that dimension and press **E** to change its Value again.
+7. To move a floating connected set, **select a linked footprint and press M**. Its connected footprints and dimensions follow the mouse together. Click to place; Escape cancels.
 
 Press **Escape** to cancel picking; an ordinary dimension drawn afterwards remains an annotation.
 
@@ -51,7 +52,7 @@ Save As and moving/renaming a board do not migrate the sidecar automatically. A 
 
 - Select a linked footprint, then press **M** to move its unlocked connected set and dimensions in KiCad's native cursor preview. The set translates rigidly, preserving its driving distances. Click to place or press Escape to cancel. Sets tied to locked footprints or fixed anchors cannot translate as a group. This shortcut requires a footprint selection; hover-only M and routing drag commands retain KiCad's ordinary behavior.
 
-- Native Value edits and individual placement commands still trigger the constraint solver after the editor becomes available. Copper is not rerouted.
+- Native Value edits and individual placement commands still trigger the constraint solver after the editor becomes available.
 
 - Copper is not rerouted. Placement changes require routing review and DRC.
 

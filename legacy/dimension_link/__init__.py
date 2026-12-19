@@ -41,6 +41,8 @@ _prime_reset_id = int(wx.NewIdRef())
 _pick_window = None
 _pick_count = 0
 _left_held = False
+_linked_move_process = None
+_linked_move_finishing = False
 _diagnostic = _notice.with_name("status-" + str(os.getpid()) + ".json")
 
 def _report(state, target=None):
@@ -106,14 +108,15 @@ def _close(event):
 
 class _Events(wx.EventFilter):
     def FilterEvent(self, event):
-        global _pick_window, _pick_count, _left_held
+        global _pick_window, _pick_count, _left_held, _linked_move_process, _linked_move_finishing
         if isinstance(event, wx.KeyEvent) and event.GetEventType() == wx.EVT_CHAR_HOOK.typeId and event.GetKeyCode() == ord("M") and not event.HasAnyModifiers() and not _pick_window:
             canvas = _canvas()
             focus = wx.Window.FindFocus()
             selected = list(pcbnew.GetCurrentSelection())
             if canvas and focus and (focus == canvas or canvas.IsDescendant(focus)) and selected and all(isinstance(item, pcbnew.FOOTPRINT) for item in selected):
                 if not event.IsAutoRepeat():
-                    _launch("--move-linked")
+                    _linked_move_process = _launch("--move-linked")
+                    _linked_move_finishing = False
                 return wx.EventFilter.Event_Processed
         if isinstance(event, wx.KeyEvent) and event.GetKeyCode() == wx.WXK_ESCAPE and event.GetId() != _prime_reset_id:
             _pick_window = None
@@ -153,11 +156,17 @@ def _launch(mode):
     return subprocess.Popen([str(_exe), mode, "--socket", str(socket), "--expected-board", board.GetFileName(), "--host-pid", str(os.getpid())], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 def _tick(event):
-    global _last_notice, _ticks
+    global _last_notice, _ticks, _linked_move_process, _linked_move_finishing
     if _retired:
         return
     _ticks += 1
-    if _ticks % 10 == 1:
+    if _linked_move_process and _linked_move_process.poll() is not None:
+        if (_linked_move_finishing and _linked_move_process.returncode == 0) or (not _linked_move_finishing and _linked_move_process.returncode != 0):
+            _linked_move_process = None
+        elif not any(item.IsMoving() for item in pcbnew.GetCurrentSelection()):
+            _linked_move_process = _launch("--finish-linked")
+            _linked_move_finishing = True
+    if _ticks % 100 == 1:
         _launch("--watch")
     try:
         data = json.loads(_notice.read_text())
@@ -193,5 +202,5 @@ _events = _Events()
 wx.EvtHandler.AddFilter(_events)
 _timer = wx.Timer(wx.GetApp())
 wx.GetApp().Bind(wx.EVT_TIMER, _tick, _timer)
-_timer.Start(1000)
+_timer.Start(100)
 _report("loaded")
