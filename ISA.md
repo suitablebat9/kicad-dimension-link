@@ -1,6 +1,6 @@
 ---
-phase: complete
-progress: 15/15
+phase: climbing
+progress: 15/16
 ---
 
 # Standard KiCad driving dimensions
@@ -33,6 +33,8 @@ The requested interaction is a plugin in standard KiCad: click two points and ed
 ## Features
 
 ### F3 — Standard editor plugin
+
+- [ ] ISC-P23: Windows installation instructions are directly accessible from the repository README and Windows release, naming the binary ZIP, extraction, installer, API setting, restart, updates and missing-button recovery. Probe: published file/release readback and download-link checks.
 
 - [x] ISC-P13: Selecting an unlocked linked footprint and pressing M moves its connected footprints and dimensions together throughout the native cursor preview, before placement. Evidence: actual mouse positions (800,550) and (950,450) show H3/H4 and their45 mm dimension moving before placement; Escape restores every coordinate and dimension exactly. Preview-polling regression passes.
 
@@ -78,6 +80,7 @@ The requested interaction is a plugin in standard KiCad: click two points and ed
 
 | Criterion | Probe |
 |---|---|
+| ISC-P23 | Read back main README, Windows guide and release installation section; verify binary download link |
 | ISC-P1 | Installed standard-editor action; code signature checks |
 | ISC-P2 | Two mouse button pairs; native dialog; exact endpoint readback |
 | ISC-P3 | Native edit; geometry readback; bun test |
