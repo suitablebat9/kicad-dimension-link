@@ -3,9 +3,11 @@ import protobuf from "protobufjs";
 import { existsSync } from "node:fs";
 import { join, resolve, isAbsolute, dirname } from "node:path";
 import type { Point } from "./solver";
+import { tmpdir } from "node:os";
+import { compiled, nngCandidates } from "./platform";
 
 export const root = new protobuf.Root();
-const protoDir = Bun.main.startsWith("/$bunfs/")
+const protoDir = compiled
   ? join(dirname(process.execPath), "proto")
   : resolve(import.meta.dir, "../proto");
 root.resolvePath = (_origin, target) =>
@@ -51,17 +53,11 @@ export class IPC {
   constructor(
     socketPath = process.env.KICAD_API_SOCKET ||
       join(
-        process.platform === "darwin" ? "/tmp" : process.env.TMPDIR || "/tmp",
+        process.platform === "darwin" ? "/tmp" : tmpdir(),
         "kicad/api.sock",
       ),
   ) {
-    const candidates = [
-      process.env.DIMENSION_LINK_NNG,
-      "/Applications/KiCad/KiCad.app/Contents/Frameworks/libnng.1.11.0.dylib",
-      "/opt/homebrew/lib/libnng.dylib",
-      "/usr/local/lib/libnng.dylib",
-      "/usr/lib/libnng.so.1",
-    ].filter(Boolean) as string[];
+    const candidates = nngCandidates();
     const path = candidates.find(existsSync);
     if (!path)
       throw Error("NNG library not found. Set DIMENSION_LINK_NNG to libnng.");
@@ -90,7 +86,7 @@ export class IPC {
       this.check(
         this.lib.symbols.nng_dial(
           this.socket,
-          ptr(Buffer.from("ipc://" + socketPath + "\0")),
+          ptr(Buffer.from((socketPath.startsWith("ipc://")?socketPath:"ipc://" + socketPath) + "\0")),
           null,
           0,
         ) as number,

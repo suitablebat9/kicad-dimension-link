@@ -1,0 +1,49 @@
+name: Windows package
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.5
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun test tests/windows.test.ts tests/solver.test.ts tests/direct.test.ts
+      - name: Build pinned NNG source
+        shell: pwsh
+        run: |
+          git clone https://github.com/nanomsg/nng.git native-nng
+          git -C native-nng checkout --detach 84aa701f42968bf536141a24e826da66963b571a
+          cmake -S native-nng -B native-nng-build -A x64 -DBUILD_SHARED_LIBS=ON -DNNG_TESTS=OFF -DNNG_TOOLS=OFF -DNNG_ENABLE_TLS=OFF
+          cmake --build native-nng-build --config Release --parallel 2
+          $dll = Get-ChildItem native-nng-build -Recurse -Filter nng.dll | Select-Object -First 1
+          if (!$dll) { throw 'NNG DLL missing' }
+          "DIMENSION_LINK_WINDOWS_NNG=$($dll.FullName)" >> $env:GITHUB_ENV
+          "DIMENSION_LINK_WINDOWS_NNG_LICENSE=$((Resolve-Path native-nng/LICENSE.txt).Path)" >> $env:GITHUB_ENV
+      - run: bun scripts/build.ts --windows
+      - name: Exercise packaged installer and update backups
+        shell: pwsh
+        run: |
+          $env:LOCALAPPDATA = Join-Path $env:RUNNER_TEMP 'DimensionLink-install-test'
+          $docs = Join-Path $env:RUNNER_TEMP 'DimensionLink-documents-test'
+          & '.\dist\dimension-link-windows-x64\Install Dimension Link.exe' --quiet --documents-home $docs
+          if ($LASTEXITCODE -ne 0) { throw 'Installer failed' }
+          & '.\dist\dimension-link-windows-x64\Install Dimension Link.exe' --quiet --documents-home $docs --update
+          if ($LASTEXITCODE -ne 0) { throw 'Update failed' }
+          if (!(Test-Path "$docs\KiCad\10.0\scripting\plugins\dimension_link\__init__.py")) { throw 'Adapter missing' }
+          if (!(Test-Path "$env:LOCALAPPDATA\Dimension Link\runtime\lib\nng.dll")) { throw 'Runtime DLL missing' }
+      - name: Exercise packaged worker over Windows NNG IPC
+        shell: pwsh
+        run: |
+          $env:DIMENSION_LINK_NNG = (Resolve-Path dist/dimension-link-windows-x64/lib/nng.dll).Path
+          bun scripts/test-transport.ts "$((Resolve-Path dist/dimension-link-windows-x64/dimension-link.exe).Path)"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Dimension-Link-Windows-x64-development
+          path: dist/dimension-link-windows-x64
+          if-no-files-found: error

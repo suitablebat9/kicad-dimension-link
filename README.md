@@ -32,6 +32,8 @@ These commands appear under **Tools → External Plugins** and as separate toolb
 
 Requirements: standard macOS Apple Silicon KiCad 10.0.5, its Python action-plugin support, a saved board, and **Preferences → Plugins → Enable KiCad API** enabled. Other operating systems and KiCad releases have not been verified.
 
+A **Windows x64 development package** and per-account installer are also available; see [Windows instructions and verification limits](docs/windows.md). Windows native KiCad acceptance remains pending.
+
 ```sh
 bun install --frozen-lockfile
 bun test

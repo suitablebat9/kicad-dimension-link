@@ -1,30 +1,40 @@
 import { createConnection, createServer } from "node:net";
 import { createHash } from "node:crypto";
-import { mkdirSync, lstatSync, chmodSync, unlinkSync, writeFileSync, renameSync, existsSync } from "node:fs";
+import { mkdirSync, lstatSync, chmodSync, unlinkSync, writeFileSync, renameSync, existsSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { IPC } from "./ipc";
 import { DirectEngine } from "./direct";
 import { boardPath } from "./service";
+import { compiled, windows, controlPaths } from "./platform";
 
 const args=process.argv.slice(2);
 const option=(key:string)=>args[args.indexOf(key)+1];
 const apiSocket=args.includes("--socket")?option("--socket"):process.env.KICAD_API_SOCKET;
 if(!apiSocket) throw Error("Launch Constrain Distance from KiCad's toolbar.");
 process.env.KICAD_API_SOCKET=apiSocket;
-const uid=process.getuid!(), folder=join(tmpdir(),`dimension-link-${uid}`);
+if(args.includes("--probe")) {
+  const connection=new IPC(apiSocket);
+  try{console.log(JSON.stringify(connection.call("GetVersion")));}finally{connection.close();}
+  process.exit(0);
+}
+const {folder,endpoint:control,pidFile,keyFile}=controlPaths(apiSocket);
+const uid=windows?undefined:process.getuid!();
 mkdirSync(folder,{recursive:true,mode:0o700});
 const stat=lstatSync(folder);
-if(!stat.isDirectory() || stat.isSymbolicLink() || stat.uid!==uid) throw Error("Unsafe plugin control directory.");
-chmodSync(folder,0o700);
-const control=join(folder,createHash("sha256").update(apiSocket).digest("hex").slice(0,24)+".sock");
-const pidFile=control+".pid";
+if(!stat.isDirectory() || stat.isSymbolicLink() || (!windows&&stat.uid!==uid)) throw Error("Unsafe plugin control directory.");
+if(!windows)chmodSync(folder,0o700);
+// Windows pipes are not filesystem sockets: authenticate every local request.
+if(windows)try{writeFileSync(keyFile,crypto.randomUUID()+crypto.randomUUID(),{flag:"wx",mode:0o600});}catch(e:any){if(e.code!=="EEXIST")throw e;}
+const controlToken=windows?readFileSync(keyFile,"utf8"):undefined;
+if(windows&&(!lstatSync(keyFile).isFile()||lstatSync(keyFile).isSymbolicLink()))throw Error("Unsafe plugin control key.");
+if(windows&&(!controlToken||controlToken.length<64))throw Error("Invalid plugin control key.");
 type Request={mode:"add"|"horizontal"|"vertical"|"perpendicular"|"watch"|"cancel"|"move-linked"|"finish-linked";board?:string;hostPid?:number;dimensions?:string[]};
 function send(request:Request):Promise<void> {
   return new Promise((resolve,reject)=>{
     const socket=createConnection(control);let result="";
     socket.setTimeout(4000,()=>socket.destroy(Error("Plugin control timed out.")));
-    socket.on("connect",()=>socket.write(JSON.stringify(request)+"\n"));
+    socket.on("connect",()=>socket.write(JSON.stringify({...request,controlToken})+"\n"));
     socket.on("data",data=>{result+=data.toString(); if(result.length>8192) socket.destroy(Error("Invalid plugin response."));});
     socket.on("error",reject);
     socket.on("end",()=>{try {const reply=JSON.parse(result);if(!reply.ok)throw Error(reply.error);resolve();}catch(e){reject(e);}});
@@ -40,7 +50,7 @@ if(!args.includes("--daemon")) {
   try { await send(request); }
   catch(e:any) {
     if(!["ECONNREFUSED","ENOENT"].includes(e.code))throw e;
-    const childArgs=Bun.main.startsWith("/$bunfs/")?[]:[Bun.main];
+    const childArgs=compiled?[]:[Bun.main];
     const child=Bun.spawn([process.execPath,...childArgs,"--daemon","--socket",apiSocket,...(args.includes("--test-board")?["--test-board",option("--test-board")]:[])],{stdin:"ignore",stdout:"ignore",stderr:"ignore",env:process.env});
     child.unref();
     let error:unknown;
@@ -72,6 +82,7 @@ const server=createServer(socket=>{
     let request:Request|undefined;
     try {
       request=JSON.parse(buffer.trim()) as Request;
+      if(windows&&(request as any).controlToken!==controlToken)throw Error("Invalid plugin control key.");
       if(!["add","horizontal","vertical","perpendicular","watch","cancel","move-linked","finish-linked"].includes(request.mode))throw Error("Invalid plugin command.");
       if(request.hostPid && Number.isSafeInteger(request.hostPid) && request.hostPid>0)hostPid=request.hostPid;
       const s=engine.read();
@@ -92,12 +103,12 @@ const server=createServer(socket=>{
   });
 });
 server.on("error",e=>{if((e as any).code!=="EADDRINUSE")throw e;process.exit(0);});
-if(existsSync(control)) {
+if(!windows&&existsSync(control)) {
   try {await send({mode:"watch"});process.exit(0);}
   catch(e:any) {if(!["ECONNREFUSED","ENOENT"].includes(e.code))process.exit(0);}
   const s=lstatSync(control);if(!s.isSocket() || s.uid!==uid)throw Error("Unsafe control socket.");unlinkSync(control);
 }
-server.listen(control,()=>chmodSync(control,0o600));
+server.listen(control,()=>{if(!windows)chmodSync(control,0o600);});
 writeFileSync(pidFile,String(process.pid),{mode:0o600});
 const timer=setInterval(async()=>{
   if(busy)return;busy=true;

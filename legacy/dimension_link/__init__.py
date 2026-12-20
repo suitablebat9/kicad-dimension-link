@@ -32,9 +32,11 @@ for _name in ("_old", "_prior", "_prior_timer"):
 _retired = False
 _adapter_digest = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()
 
-_root = Path.home() / "Library" / "Application Support" / "Dimension Link" / "runtime"
-_exe = _root / "dimension-link"
-_notice = Path(tempfile.gettempdir()) / ("dimension-link-" + str(os.getuid())) / ("notice-" + str(os.getpid()) + ".json")
+_windows = sys.platform == "win32"
+_root = (Path(os.environ.get("LOCALAPPDATA", str(Path.home() / "AppData" / "Local"))) / "Dimension Link" / "runtime") if _windows else (Path.home() / "Library" / "Application Support" / "Dimension Link" / "runtime")
+_exe = _root / ("dimension-link.exe" if _windows else "dimension-link")
+_user_key = os.environ.get("USERNAME", "current-user") if _windows else str(os.getuid())
+_notice = Path(tempfile.gettempdir()) / ("dimension-link-" + _user_key) / ("notice-" + str(os.getpid()) + ".json")
 _last_notice = ""
 _ticks = 0
 _prime_reset_id = int(wx.NewIdRef())
@@ -89,11 +91,20 @@ def _picker_ready(process, target, attempts=0):
     _report("ready", target)
 
 def _socket():
+    if os.environ.get("KICAD_API_SOCKET"):
+        return os.environ["KICAD_API_SOCKET"]
     base = Path("/tmp" if sys.platform == "darwin" else tempfile.gettempdir()) / "kicad"
     own = base / ("api-" + str(os.getpid()) + ".sock")
-    return own if own.exists() else base / "api.sock"
+    # NNG on Windows creates a named pipe, not a socket file in TEMP.
+    own_exists = os.path.exists("\\\\.\\pipe\\" + str(own)) if _windows else own.exists()
+    return own if own_exists else base / "api.sock"
 
 def _close(event):
+    if _windows:
+        # The worker exits after API disconnect + host liveness failure. Avoid
+        # Unix ps and PID-only termination, which could target a reused PID.
+        event.Skip()
+        return
     # Stop polling before KiCad shuts down its API event loop.
     key = hashlib.sha256(str(_socket()).encode()).hexdigest()[:24]
     file = _notice.parent / (key + ".sock.pid")
@@ -153,14 +164,14 @@ def _launch(mode, extra=()):
     if not board or not board.GetFileName() or not _exe.is_file():
         return
     socket = _socket()
-    return subprocess.Popen([str(_exe), mode, "--socket", str(socket), "--expected-board", board.GetFileName(), "--host-pid", str(os.getpid())] + list(extra), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    return subprocess.Popen([str(_exe), mode, "--socket", str(socket), "--expected-board", board.GetFileName(), "--host-pid", str(os.getpid())] + list(extra), stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW if _windows else 0)
 
 def _perpendicular_dialog():
     board = pcbnew.GetBoard()
     if not board or not board.GetFileName():
         return
     try:
-        data = json.loads(Path(board.GetFileName() + ".dimension-link-direct.json").read_text())
+        data = json.loads(Path(board.GetFileName() + ".dimension-link-direct.json").read_text(encoding="utf-8"))
         drawings = {item.m_Uuid.AsString() for item in board.GetDrawings()}
         refs = {item.m_Uuid.AsString(): item.GetReference() for item in board.GetFootprints()}
         links = [link for link in data["links"] if link.get("kind", "distance") == "distance" and link["id"] in drawings]
@@ -195,7 +206,7 @@ def _tick(event):
     if _ticks % 100 == 1:
         _launch("--watch")
     try:
-        data = json.loads(_notice.read_text())
+        data = json.loads(_notice.read_text(encoding="utf-8"))
         board = pcbnew.GetBoard()
         if data["id"] != _last_notice and board and data["board"] == board.GetFileName():
             _last_notice = data["id"]

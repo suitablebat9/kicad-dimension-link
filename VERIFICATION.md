@@ -1,5 +1,13 @@
 # Verification — standard KiCad plugin
 
+## Windows x64 — development candidate
+
+Windows source support now includes LocalAppData runtime paths, Documents known-folder installation, an `.exe` launcher without a console popup, bundled NNG DLL discovery, named-pipe control with a private random control key, and guards that avoid Unix ownership/process APIs on Windows. Board identity checks and geometry solving remain shared with macOS.
+
+On macOS,69 automated tests (548 assertions), TypeScript checking and Windows x64 cross-compilation pass. Worker, installer and bundled NNG1.11 DLL read back as x86-64 PE executables. DLL dependency inspection lists Windows system libraries only. Installer tests exercise redirected Documents, retained backups outside discovery, foreign-folder refusal and incomplete-package refusal. An NNG IPC protocol fixture passes through the compiled macOS worker, checking the shared FFI and packaged protobuf lookup; it is not a KiCad UI test.
+
+The Windows workflow builds pinned NNG source, compiles the worker/installer, exercises installation/update and runs a packaged-worker NNG pipe probe on a Windows runner. This workflow has been authored but has **not run** in this session. No Windows desktop is available here. Native Windows toolbar picking, dimension editing, persistence and Undo are **unverified**; ISC-P22 remains open. The Windows ZIP is a development candidate, not a verified Windows release.
+
 ## Geometric relationships — development candidate
 
 Toolbar update: installed and refreshed in both the standard project editor and generated-board editor. Viewed native captures show distinct mint horizontal, vertical and right-angle icons beside the distance button. KiCad's bundled ActionPlugin API reads icon_file_name/dark_icon_file_name; correcting the adapter's former property names also restores the distance icon. The tool reset during the subsequent toolbar click-through attempt; command invocation is not counted as verified by that interrupted attempt.

@@ -1,6 +1,6 @@
 ---
 phase: climbing
-progress: 15/20
+progress: 15/22
 ---
 
 # Standard KiCad driving dimensions
@@ -33,6 +33,14 @@ The requested interaction is a plugin in standard KiCad: click two points and ed
 ## Features
 
 ### F3 — Standard editor plugin
+
+- [ ] ISC-P21: Windows x64 has an installable standard-KiCad plugin package with worker, NNG DLL, adapter and toolbar assets, without administrator privileges or Bun required at runtime. Probe: Windows artifact build, installer path/backup tests and packaged file readback.
+
+  Cross-compilation, PE inventory and installer logic tests pass; actual Windows installer execution remains pending the Windows runner.
+
+- [ ] ISC-P22: The installed Windows worker connects to the matching KiCad editor through NNG, starts toolbar commands and preserves native edits and Undo. Probe: Windows transport/control tests plus native KiCad mouse/edit/Undo acceptance. Cross-compilation alone does not close native acceptance.
+
+  Shared NNG protocol fixture passes through the compiled macOS worker. Windows workflow authored; Windows execution and native acceptance remain unavailable here.
 
 - [ ] ISC-P20: Horizontal, vertical and perpendicular each have a distinct visible toolbar button and descriptive tooltip in standard KiCad. Probe: refresh the installed adapter, inspect all three native buttons, and invoke each on a generated board.
 
@@ -90,6 +98,8 @@ The requested interaction is a plugin in standard KiCad: click two points and ed
 
 | Criterion | Probe |
 |---|---|
+| ISC-P21 | Windows x64 compile and package inventory; installer path/backup tests |
+| ISC-P22 | Windows named-pipe transport and authenticated control tests; native KiCad acceptance |
 | ISC-P20 | Native toolbar capture and command invocation on the generated board |
 | ISC-P1 | Installed standard-editor action; code signature checks |
 | ISC-P2 | Two mouse button pairs; native dialog; exact endpoint readback |
