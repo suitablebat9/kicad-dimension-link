@@ -4,6 +4,22 @@ Pick **two points on your PCB**, then edit the distance in **KiCad's own Dimensi
 
 The installed version runs in **unmodified KiCad 10.0.5** on macOS Apple Silicon. It uses a small in-process toolbar/startup adapter and a local TypeScript worker. No browser page or alternate KiCad application is part of this workflow.
 
+## Install on Windows
+
+**[Download the Windows x64 ZIP](https://github.com/suitablebat9/kicad-dimension-link/releases/download/windows-dev-2026-12-19/Dimension-Link-Windows-x64-development.zip)** for standard KiCad **10.0.x**. This is a development preview; native Windows KiCad interaction remains unverified.
+
+1. Right-click the ZIP → **Extract All**. Keep every file and folder together.
+
+2. Save your work and close KiCad, including the Project Manager.
+
+3. In the extracted folder, run **Install Dimension Link.exe**. Wait for **Installed**, then press Enter. Bun and administrator access are not required.
+
+4. Open KiCad's PCB Editor → **Preferences → Preferences → Plugins** → enable **Enable KiCad API**.
+
+5. Exit all of KiCad, then reopen your project. The distance, horizontal, vertical and perpendicular buttons appear in the top toolbar and **Tools → External Plugins**.
+
+**[Full Windows installation guide](docs/windows.md)** — missing buttons, connection errors, updating and custom Documents locations.
+
 ## Use
 
 1. Open a saved PCB in the standard PCB Editor.
@@ -18,7 +34,7 @@ Press **Escape** to cancel picking; an ordinary dimension drawn afterwards remai
 
 An otherwise floating constraint group grounds its first reference. Native footprint locks remain fixed. Points on the same rigid footprint are refused. The solver preserves a nearby bearing where free; this is a distance constraint, not a separate horizontal/vertical constraint.
 
-## Build and install
+## Build and install on macOS
 
 Requirements: standard macOS Apple Silicon KiCad 10.0.5, its Python action-plugin support, a saved board, and **Preferences → Plugins → Enable KiCad API** enabled. Other operating systems and KiCad releases have not been verified.
 
